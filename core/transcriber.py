@@ -12,7 +12,7 @@ from faster_whisper import WhisperModel
 # CONFIGURATION
 # ==========================================
 
-WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small")
+WHISPER_MODEL = os.getenv("WHISPER_MODEL", "base")
 
 SARVAM_API_KEY = os.getenv("SARVAM_API_KEY")
 
