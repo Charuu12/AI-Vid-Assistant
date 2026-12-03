@@ -1,0 +1,106 @@
+# AI Vid Assistant 🎥
+
+An AI-powered video and meeting assistant that transforms audio/video content into searchable knowledge. Generate summaries, extract meeting insights, and ask questions about your recordings using Retrieval-Augmented Generation (RAG).
+
+**Live Demo:** https://ai-vid-assistant.onrender.com/
+
+---
+
+## ✨ Features
+
+- **Multiple Input Sources:** Upload local audio and video files.
+- **Audio Processing:** Extract, convert, compress, and split audio into smaller MP3 chunks.
+- **Speech-to-Text:** English transcription using Faster-Whisper and Hinglish transcription using Sarvam AI (Saaras).
+- **AI Summarization:** Generate structured summaries of lengthy recordings.
+- **Meeting Intelligence:** Extract action items, key decisions, and open questions.
+- **RAG-Based Q&A:** Ask questions and receive context-aware answers grounded in the recording.
+- **Dual Modes:**
+  - **General Video:** Summarization and interactive Q&A.
+  - **Meeting Mode:** Summarization, meeting insights, and interactive Q&A.
+
+## 🛠️ Tech Stack
+
+| Category | Technologies |
+|---|---|
+| Backend | Python, FastAPI |
+| Frontend | HTML, CSS, JavaScript |
+| Audio Processing | FFmpeg, Pydub |
+| Speech Recognition | Faster-Whisper, Sarvam AI |
+| LLM | Groq |
+| RAG Framework | LangChain |
+| Vector Database | ChromaDB |
+| Embeddings | Sentence Embedding Models |
+| Deployment | Render |
+
+## ⚙️ How It Works
+
+The application follows a multi-stage AI pipeline:
+
+1. **Input Processing:** FastAPI receives uploaded audio/video files.
+2. **Audio Extraction:** FFmpeg extracts audio and converts it into mono, 16 kHz WAV.
+3. **Chunking & Compression:** Audio is compressed into MP3 and split into smaller chunks to manage file sizes and API upload limits.
+4. **Transcription:** Faster-Whisper handles English audio, while Sarvam AI handles Hinglish. Individual transcriptions are merged into one complete transcript.
+5. **Summarization:** Groq-powered LLM processes the transcript, using text chunking for longer recordings to generate meaningful summaries.
+6. **Meeting Intelligence:** Meeting Mode extracts action items, key decisions, and open questions.
+7. **RAG Pipeline:** The transcript is split into overlapping text chunks, converted into embeddings, and stored in ChromaDB.
+8. **Question Answering:** Relevant transcript segments are retrieved through semantic similarity search and passed to the LLM to generate context-aware answers.
+
+## 🔄 Application Workflow
+
+```text
+       Audio / Video Upload
+                |
+                ▼
+       Audio Extraction
+                |
+                ▼
+       WAV Conversion
+                |
+                ▼
+    MP3 Compression & Chunking
+                |
+                ▼
+       Speech Transcription
+       (Whisper / Sarvam)
+                |
+                ▼
+       Complete Transcript
+                |
+          ┌─────┴─────┐
+          ▼           ▼
+     Summarization   RAG Pipeline
+          |           |
+          ▼           ▼
+     Final Summary  Text Chunking
+                      |
+                      ▼
+                  Embeddings
+                      |
+                      ▼
+                   ChromaDB
+                      |
+                      ▼
+                User Question
+                      |
+                      ▼
+               Similarity Search
+                      |
+                      ▼
+               Relevant Context
+                      |
+                      ▼
+                 LLM Response
+```
+
+Meeting Mode additionally includes an insight extraction stage.
+
+## 🔮 Future Improvements
+
+- **Hybrid Search:** Combine semantic search with BM25 keyword retrieval.
+- **Reranking:** Use cross-encoders to improve retrieval relevance.
+- **Semantic Chunking:** Implement context-aware text segmentation.
+- **RAG Evaluation:** Measure retrieval relevance and answer quality.
+- **Performance Optimization:** Improve memory usage and processing efficiency for longer recordings.
+
+
+⭐ If you find this project interesting, consider giving the repository a star!
