@@ -1,0 +1,30 @@
+@'
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Python environment
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Generated data
+cache/
+downloads/
+downloades/
+vector_db/
+
+# Logs
+*.log
+
+# Testing and tooling
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# OS files
+.DS_Store
+Thumbs.db
+'@ | Set-Content -Encoding utf8 .gitignore

@@ -1,0 +1,2630 @@
+
+
+========== C:\Users\hp220\OneDrive\Desktop\ai vid assistant\main.py ==========
+
+"""FastAPI backend for AI Video Assistant."""
+
+import os
+import shutil
+import tempfile
+import threading
+import uuid
+import traceback
+from typing import Optional
+
+from dotenv import load_dotenv
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from utils.audio_processor import process_input
+from core.transcriber import transcribe_all
+from core.summarizer import summarize, generate_title
+from core.extractor import extract_insights
+from core.rag_engine import build_rag_chain, ask_question
+
+
+load_dotenv()
+
+app = FastAPI(title="AI Video Assistant")
+
+STEPS = ["audio", "transcript", "title", "summary", "extract", "rag"]
+
+JOBS: dict[str, dict] = {}
+
+
+# ==========================================
+# BACKGROUND PROCESSING
+# ==========================================
+
+def run_job(job_id: str, source: str, language: str, mode: str):
+
+    job = JOBS[job_id]
+
+    def mark(key: str, state: str):
+        job["steps"][key] = state
+
+    current = None
+
+    try:
+
+        # STEP 1: AUDIO PROCESSING
+        current = "audio"
+        mark(current, "active")
+
+        chunks = process_input(source)
+
+        mark(current, "done")
+
+        # STEP 2: TRANSCRIPTION
+        current = "transcript"
+        mark(current, "active")
+
+        transcript = transcribe_all(chunks, language)
+
+        if not transcript.strip():
+            raise ValueError("No speech could be detected in the audio.")
+
+        mark(current, "done")
+
+        # STEP 3: TITLE GENERATION
+        current = "title"
+        mark(current, "active")
+
+        title = generate_title(transcript)
+
+        mark(current, "done")
+
+        # STEP 4: SUMMARIZATION
+        current = "summary"
+        mark(current, "active")
+
+        summary = summarize(transcript)
+
+        mark(current, "done")
+
+        # STEP 5: MEETING INSIGHTS
+        insights = {
+            "action_items": [],
+            "key_decisions": [],
+            "open_questions": []
+        }
+
+        if mode == "meeting":
+
+            current = "extract"
+            mark(current, "active")
+
+            insights = extract_insights(transcript)
+
+            mark(current, "done")
+
+        else:
+
+            mark("extract", "skipped")
+
+        # STEP 6: RAG PIPELINE
+        current = "rag"
+        mark(current, "active")
+
+        rag_chain = build_rag_chain(transcript)
+
+        job["rag_chain"] = rag_chain
+
+        mark(current, "done")
+
+        # STORE RESULTS
+        job["result"] = {
+            "mode": mode,
+            "title": title,
+            "transcript": transcript,
+            "summary": summary,
+            "action_items": insights.get("action_items", []),
+            "key_decisions": insights.get("key_decisions", []),
+            "open_questions": insights.get("open_questions", [])
+        }
+
+        job["status"] = "done"
+
+    except Exception as e:
+
+        traceback.print_exc()
+
+        if current:
+            mark(current, "error")
+
+        job["status"] = "error"
+        job["error"] = str(e)
+
+
+# ==========================================
+# ANALYZE ENDPOINT
+# ==========================================
+
+@app.post("/api/analyze")
+def analyze(
+    source: str = Form(""),
+    language: str = Form("english"),
+    mode: str = Form(...),
+    file: Optional[UploadFile] = File(None),
+):
+
+    source = source.strip()
+    language = language.lower().strip()
+
+    # Validate analysis mode
+    if mode not in ["video", "meeting"]:
+        raise HTTPException(
+            status_code=400,
+            detail="Please select either General Video or Meeting mode."
+        )
+
+    # Validate transcription language
+    if language not in ["english", "hindi"]:
+        raise HTTPException(
+            status_code=400,
+            detail="Please select English or Hindi."
+        )
+
+    tmp_dir = None
+
+    # Handle uploaded file
+    if file and file.filename:
+
+        tmp_dir = tempfile.mkdtemp(prefix="ava_")
+
+        path = os.path.join(
+            tmp_dir,
+            os.path.basename(file.filename)
+        )
+
+        try:
+            with open(path, "wb") as out:
+                shutil.copyfileobj(file.file, out)
+
+        except Exception:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+            raise HTTPException(
+                status_code=500,
+                detail="Could not save the uploaded file."
+            )
+
+        source = path
+
+    # Validate input
+    if not source:
+
+        raise HTTPException(
+            status_code=400,
+            detail="Provide a YouTube URL or upload a file."
+        )
+
+    job_id = uuid.uuid4().hex
+
+    JOBS[job_id] = {
+        "status": "running",
+        "mode": mode,
+        "steps": {
+            k: "pending" for k in STEPS
+        },
+        "result": None,
+        "error": None,
+        "rag_chain": None,
+    }
+
+    thread = threading.Thread(
+        target=run_job,
+        args=(job_id, source, language, mode),
+        daemon=True
+    )
+
+    thread.start()
+
+    return {
+        "job_id": job_id,
+        "mode": mode,
+        "status": "running"
+    }
+
+
+# ==========================================
+# JOB STATUS ENDPOINT
+# ==========================================
+
+@app.get("/api/jobs/{job_id}")
+def job_status(job_id: str):
+
+    job = JOBS.get(job_id)
+
+    if not job:
+
+        raise HTTPException(
+            status_code=404,
+            detail="Job not found."
+        )
+
+    return {
+        "job_id": job_id,
+        "mode": job["mode"],
+        "status": job["status"],
+        "steps": job["steps"],
+        "error": job["error"],
+        "result": job["result"],
+    }
+
+
+# ==========================================
+# CHAT REQUEST MODEL
+# ==========================================
+
+class ChatIn(BaseModel):
+
+    job_id: str
+
+    question: str
+
+
+# ==========================================
+# RAG CHAT ENDPOINT
+# ==========================================
+
+@app.post("/api/chat")
+def chat(body: ChatIn):
+
+    job = JOBS.get(body.job_id)
+
+    if not job or job["status"] != "done" or not job.get("rag_chain"):
+
+        raise HTTPException(
+            status_code=404,
+            detail="Analysis not found or not finished."
+        )
+
+    question = body.question.strip()
+
+    if not question:
+
+        raise HTTPException(
+            status_code=400,
+            detail="Question is empty."
+        )
+
+    try:
+
+        answer = ask_question(
+            job["rag_chain"],
+            question
+        )
+
+    except Exception as e:
+
+        traceback.print_exc()
+
+        raise HTTPException(
+            status_code=500,
+            detail=str(e)
+        )
+
+    return {
+        "answer": answer
+    }
+
+
+# ==========================================
+# FRONTEND
+# ==========================================
+
+app.mount(
+    "/",
+    StaticFiles(directory="frontend", html=True),
+    name="frontend"
+)
+
+
+========== C:\Users\hp220\OneDrive\Desktop\ai vid assistant\core\extractor.py ==========
+
+import os
+import json
+from langchain_groq import ChatGroq
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+
+def get_llm():
+    return ChatGroq(
+        model="openai/gpt-oss-120b",
+        groq_api_key=os.getenv("GROQ_API_KEY"),
+        temperature=0.2
+    )
+
+
+def split_transcript(transcript: str) -> list:
+    splitter = RecursiveCharacterTextSplitter(
+        chunk_size=3000,
+        chunk_overlap=200
+    )
+
+    return splitter.split_text(transcript)
+
+
+def extract_insights(transcript: str) -> dict:
+
+    empty_result = {
+        "action_items": [],
+        "key_decisions": [],
+        "open_questions": []
+    }
+
+    if not transcript or not transcript.strip():
+        return empty_result
+
+    llm = get_llm()
+
+    map_prompt = ChatPromptTemplate.from_messages([
+        (
+            "system",
+            """You are an expert meeting analyst.
+
+            Extract the following from the meeting transcript:
+
+            1. Action items: Task, owner (if mentioned), deadline (if mentioned).
+            2. Key decisions: Important decisions made.
+            3. Open questions: Unresolved questions and follow-ups.
+
+            Rules:
+            - Extract only explicitly stated information.
+            - Never invent owners, deadlines, or details.
+            - Preserve names, dates, and important details.
+            - Return valid JSON only, using this exact structure:
+
+            {{
+                "action_items": ["Task description, Owner: ..., Deadline: ..."],
+                "key_decisions": ["Decision description"],
+                "open_questions": ["Question or follow-up"]
+            }}
+
+            If a category has no information, return an empty array.
+            """
+        ),
+        ("human", "{text}")
+    ])
+
+    map_chain = map_prompt | llm
+
+    chunks = split_transcript(transcript)
+    partial_results = []
+
+    for index, chunk in enumerate(chunks, start=1):
+
+        print(f"Extracting insights from chunk {index}/{len(chunks)}...")
+
+        result = map_chain.invoke({"text": chunk})
+        partial_results.append(result.content)
+
+    combined_results = "\n\n".join(partial_results)
+
+    reduce_prompt = ChatPromptTemplate.from_messages([
+        (
+            "system",
+            """You are an expert meeting analyst.
+
+            Consolidate the partial meeting insights into one final result.
+
+            Rules:
+            - Remove duplicate action items and decisions.
+            - Merge repeated mentions of the same task.
+            - Preserve all unique information.
+            - Do not invent missing details.
+            - Return valid JSON only, with exactly these three keys:
+
+            {{
+                "action_items": [],
+                "key_decisions": [],
+                "open_questions": []
+            }}
+
+            Every value must be an array of strings.
+            Do not include markdown code fences or explanations.
+            """
+        ),
+        ("human", "{text}")
+    ])
+
+    reduce_chain = reduce_prompt | llm
+
+    print("Consolidating extracted insights...")
+
+    final_result = reduce_chain.invoke({
+        "text": combined_results
+    })
+
+    try:
+        insights = json.loads(final_result.content)
+
+        return {
+            "action_items": insights.get("action_items", []),
+            "key_decisions": insights.get("key_decisions", []),
+            "open_questions": insights.get("open_questions", [])
+        }
+
+    except (json.JSONDecodeError, AttributeError, TypeError) as e:
+        print(f"Could not parse meeting insights JSON: {e}")
+        return empty_result
+
+
+========== C:\Users\hp220\OneDrive\Desktop\ai vid assistant\core\rag_engine.py ==========
+
+import os
+
+from langchain_groq import ChatGroq
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.output_parsers import StrOutputParser
+from langchain_core.runnables import RunnablePassthrough, RunnableLambda
+
+from core.vector_store import build_vector_store, load_vector_store, get_retriever
+
+
+# Initialize LLM
+def get_llm():
+
+    return ChatGroq(
+        model="openai/gpt-oss-120b",
+        groq_api_key=os.getenv("GROQ_API_KEY"),
+        temperature=0.3,
+        max_tokens=2048
+    )
+
+
+# Format retrieved documents
+def format_docs(docs):
+
+    return "\n\n".join([doc.page_content for doc in docs])
+
+
+# Common RAG chain builder
+def create_rag_chain(vector_store):
+
+    retriever = get_retriever(vector_store, k=4)
+
+    llm = get_llm()
+
+    prompt = ChatPromptTemplate.from_messages([
+
+        (
+            "system",
+            """
+            You are an intelligent AI video assistant.
+
+            Answer the user's question based ONLY on the
+            source content provided below.
+
+            The source may be a meeting recording, YouTube video,
+            lecture, tutorial, interview or any other video.
+
+            Instructions:
+
+            1. Do not make up or assume information.
+            2. If the answer is not found in the context, say:
+               "I could not find this information in the provided content."
+            3. Always be concise, clear and precise.
+            4. Preserve the original meaning of the source.
+            5. If quoting someone, mention it clearly.
+            6. Combine relevant information from multiple
+               retrieved chunks when necessary.
+            7. Distinguish between facts, opinions and suggestions
+               wherever relevant.
+            8. Do not assume that every source is a meeting.
+
+            Source Content:
+
+            {context}
+            """
+        ),
+
+        ("human", "{question}"),
+
+    ])
+
+    # LCEL RAG Pipeline
+    rag_chain = (
+
+        {
+            "context": retriever | RunnableLambda(format_docs),
+            "question": RunnablePassthrough()
+        }
+
+        | prompt
+        | llm
+        | StrOutputParser()
+
+    )
+
+    return rag_chain
+
+
+# Build RAG chain for new transcript
+def build_rag_chain(transcript: str):
+
+    vector_store = build_vector_store(transcript)
+
+    return create_rag_chain(vector_store)
+
+
+# Load RAG chain from existing vector database
+def load_rag_chain():
+
+    vector_store = load_vector_store()
+
+    return create_rag_chain(vector_store)
+
+
+# Ask questions
+def ask_question(rag_chain, question: str) -> str:
+
+    answer = rag_chain.invoke(question)
+
+    return answer
+
+
+========== C:\Users\hp220\OneDrive\Desktop\ai vid assistant\core\summarizer.py ==========
+
+from langchain_groq import ChatGroq
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.output_parsers import StrOutputParser
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+from groq import RateLimitError
+
+import os
+import time
+import json
+import hashlib
+
+from pathlib import Path
+from dotenv import load_dotenv
+
+load_dotenv()
+
+
+# ==========================================
+# CONFIGURATION
+# ==========================================
+
+MODEL_NAME = "openai/gpt-oss-120b"
+
+CHUNK_SIZE = 2500
+CHUNK_OVERLAP = 150
+
+CACHE_VERSION = "v1"
+
+CACHE_DIR = (
+    Path(__file__).resolve().parent.parent
+    / "cache"
+    / "summaries"
+)
+
+CACHE_DIR.mkdir(parents=True, exist_ok=True)
+
+
+# ==========================================
+# LLM CONFIGURATION
+# ==========================================
+
+def get_llm(max_tokens=1024):
+
+    return ChatGroq(
+        model=MODEL_NAME,
+        groq_api_key=os.getenv("GROQ_API_KEY"),
+        temperature=0.3,
+        max_tokens=max_tokens
+    )
+
+
+# ==========================================
+# RATE LIMIT HANDLING
+# ==========================================
+
+def invoke_with_retry(chain, inputs, max_retries=5):
+
+    for attempt in range(max_retries + 1):
+
+        try:
+
+            return chain.invoke(inputs)
+
+        except RateLimitError:
+
+            if attempt == max_retries:
+                raise
+
+            wait_time = min(2 ** (attempt + 1), 30)
+
+            print(
+                f"\n[Groq] Rate limit reached. "
+                f"Retrying in {wait_time} seconds..."
+            )
+
+            time.sleep(wait_time)
+
+
+# ==========================================
+# CACHE MANAGEMENT
+# ==========================================
+
+def get_cache_path(transcript):
+
+    transcript_hash = hashlib.sha256(
+        transcript.encode("utf-8")
+    ).hexdigest()
+
+    cache_key = hashlib.sha256(
+        f"{CACHE_VERSION}_{MODEL_NAME}_{CHUNK_SIZE}_"
+        f"{CHUNK_OVERLAP}_{transcript_hash}".encode("utf-8")
+    ).hexdigest()
+
+    return CACHE_DIR / f"{cache_key}.json"
+
+
+def load_cache(cache_path, total_chunks):
+
+    if not cache_path.exists():
+
+        return {
+            "chunk_summaries": [None] * total_chunks,
+            "final_summary": None
+        }
+
+    try:
+
+        with open(cache_path, "r", encoding="utf-8") as f:
+
+            cache = json.load(f)
+
+        if len(cache.get("chunk_summaries", [])) != total_chunks:
+            raise ValueError("Cache chunk count mismatch")
+
+        print("\n[Cache] Existing summary cache found.")
+
+        return cache
+
+    except (json.JSONDecodeError, OSError, ValueError):
+
+        print("\n[Cache] Invalid cache. Starting fresh.")
+
+        return {
+            "chunk_summaries": [None] * total_chunks,
+            "final_summary": None
+        }
+
+
+def save_cache(cache_path, cache):
+
+    temp_path = cache_path.with_suffix(".tmp")
+
+    with open(temp_path, "w", encoding="utf-8") as f:
+
+        json.dump(
+            cache,
+            f,
+            ensure_ascii=False,
+            indent=2
+        )
+
+    # Atomic replacement prevents partially written cache files.
+    temp_path.replace(cache_path)
+
+
+# ==========================================
+# TRANSCRIPT SPLITTING
+# ==========================================
+
+def split_transcript(transcript: str) -> list:
+
+    splitter = RecursiveCharacterTextSplitter(
+        chunk_size=CHUNK_SIZE,
+        chunk_overlap=CHUNK_OVERLAP
+    )
+
+    return splitter.split_text(transcript)
+
+
+# ==========================================
+# SUMMARIZATION
+# ==========================================
+
+def summarize(transcript: str) -> str:
+
+    if not transcript or not transcript.strip():
+
+        return "No transcript available for summarization."
+
+    start_time = time.perf_counter()
+
+    # --------------------------------------
+    # SPLIT TRANSCRIPT
+    # --------------------------------------
+
+    chunks = split_transcript(transcript)
+
+    total_chunks = len(chunks)
+
+    print(f"\nTotal chunks: {total_chunks}")
+
+    # --------------------------------------
+    # LOAD CACHE
+    # --------------------------------------
+
+    cache_path = get_cache_path(transcript)
+
+    cache = load_cache(cache_path, total_chunks)
+
+    # Check if final summary already exists.
+
+    if cache.get("final_summary"):
+
+        print("\n[Cache] Final summary found.")
+
+        return cache["final_summary"]
+
+    # --------------------------------------
+    # MAP STAGE
+    # --------------------------------------
+
+    llm = get_llm(max_tokens=512)
+
+    map_prompt = ChatPromptTemplate.from_messages(
+        [
+            (
+                "system",
+                "You are summarizing a portion of a video transcript. "
+                "Create a concise summary while preserving the main ideas, "
+                "important explanations, facts, numbers, and examples. "
+                "Keep the summary between 100 and 150 words. "
+                "Prioritize important information over minor details. "
+                "Do not add information that is not present in the transcript. "
+                "If the text contains Hindi-English mixed speech, understand "
+                "the meaning and summarize it in clear English."
+            ),
+
+            ("human", "{text}")
+        ]
+    )
+
+    map_chain = map_prompt | llm | StrOutputParser()
+
+    chunk_summaries = cache["chunk_summaries"]
+
+    map_start = time.perf_counter()
+
+    for index, chunk in enumerate(chunks):
+
+        # ----------------------------------
+        # CHECK CACHE
+        # ----------------------------------
+
+        if chunk_summaries[index]:
+
+            print(
+                f"\n[Cache] Chunk {index + 1}/{total_chunks} "
+                f"loaded. Skipping API call."
+            )
+
+            continue
+
+        # ----------------------------------
+        # GENERATE SUMMARY
+        # ----------------------------------
+
+        print(
+            f"\nSummarizing chunk {index + 1}/{total_chunks}..."
+        )
+
+        chunk_summary = invoke_with_retry(
+            map_chain,
+            {"text": chunk}
+        )
+
+        chunk_summaries[index] = chunk_summary
+
+        # Save immediately after successful generation.
+
+        save_cache(cache_path, cache)
+
+        print(
+            f"[Cache] Chunk {index + 1} saved."
+        )
+
+    map_elapsed = time.perf_counter() - map_start
+
+    print("\nAll chunks summarized.")
+
+    print(
+        f"Chunk summarization time: {map_elapsed:.2f}s"
+    )
+
+    # --------------------------------------
+    # REDUCE STAGE
+    # --------------------------------------
+
+    combined = "\n\n".join(chunk_summaries)
+
+    print(
+        f"Combined summary characters: {len(combined)}"
+    )
+
+    reduce_llm = get_llm(max_tokens=2048)
+
+    combined_prompt = ChatPromptTemplate.from_messages(
+        [
+            (
+                "system",
+                "You are an expert video summarizer. "
+                "Combine the partial summaries into one coherent and "
+                "well-organized summary. "
+                "Remove repeated information, preserve important concepts, "
+                "facts, explanations and examples, and maintain the logical "
+                "flow of the video. "
+                "Use clear headings and bullet points. "
+                "Do not add information that is not present in the summaries."
+            ),
+
+            ("human", "{text}")
+        ]
+    )
+
+    combined_chain = combined_prompt | reduce_llm | StrOutputParser()
+
+    print("\nGenerating final summary...")
+
+    final_summary = invoke_with_retry(
+        combined_chain,
+        {"text": combined}
+    )
+
+    # --------------------------------------
+    # SAVE FINAL SUMMARY
+    # --------------------------------------
+
+    cache["final_summary"] = final_summary
+
+    save_cache(cache_path, cache)
+
+    print("\n[Cache] Final summary saved.")
+
+    total_elapsed = time.perf_counter() - start_time
+
+    print("\nSummary completed.")
+
+    print(
+        f"Total summarization time: {total_elapsed:.2f}s"
+    )
+
+    return final_summary
+
+
+# ==========================================
+# VIDEO TITLE GENERATION
+# ==========================================
+
+def generate_title(summary: str) -> str:
+
+    if not summary or not summary.strip():
+
+        return "Untitled Video"
+
+    llm = get_llm(max_tokens=256)
+
+    title_prompt = ChatPromptTemplate.from_messages(
+        [
+            (
+                "system",
+                "Based on the video summary, generate a short "
+                "professional video title. "
+                "Maximum 8 words. "
+                "Only return the title, nothing else."
+                "Respond in plain text with simple dashes for bullets. Do not use markdown formatting like ** or #."
+            ),
+
+            ("human", "{text}")
+        ]
+    )
+
+    title_chain = title_prompt | llm | StrOutputParser()
+
+    return invoke_with_retry(
+        title_chain,
+        {"text": summary}
+    )
+
+
+========== C:\Users\hp220\OneDrive\Desktop\ai vid assistant\core\transcriber.py ==========
+
+from faster_whisper import WhisperModel
+import os
+import requests
+import time
+
+from pydub import AudioSegment
+
+
+# ==========================================
+# CONFIGURATION
+# ==========================================
+
+WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small")
+
+SARVAM_API_KEY = os.getenv("SARVAM_API_KEY")
+
+SARVAM_STT_TRANSLATE_URL = (
+    "https://api.sarvam.ai/speech-to-text-translate"
+)
+
+SARVAM_MODEL = os.getenv("SARVAM_STT_MODEL", "saaras:v2.5")
+
+SARVAM_PIECE_SECONDS = 25
+
+CPU_THREADS = 3
+
+LANGUAGE_MAP = {
+    "english": "en",
+    "hindi": "hi"
+}
+
+_model = None
+
+session = requests.Session()
+
+
+# ==========================================
+# LOAD WHISPER MODEL
+# ==========================================
+
+def load_model():
+
+    global _model
+
+    if _model is None:
+
+        print("\nLoading Faster-Whisper model...")
+
+        start = time.perf_counter()
+
+        _model = WhisperModel(
+            WHISPER_MODEL,
+            device="cpu",
+            compute_type="int8",
+            cpu_threads=CPU_THREADS,
+            num_workers=1
+        )
+
+        elapsed = time.perf_counter() - start
+
+        print(f"Faster-Whisper loaded in {elapsed:.2f}s")
+
+    return _model
+
+
+# ==========================================
+# WHISPER TRANSCRIPTION
+# ==========================================
+
+def transcribe_chunk_whisper(
+    chunk_path: str,
+    language: str = "english"
+) -> str:
+
+    print("\n[Whisper] Starting transcription")
+
+    start = time.perf_counter()
+
+    model = load_model()
+
+    language_code = LANGUAGE_MAP.get(
+        language.lower(),
+        None
+    )
+
+    print(f"[Whisper] Audio: {chunk_path}")
+    print(f"[Whisper] Selected language: {language}")
+
+    segments, info = model.transcribe(
+        chunk_path,
+        task="transcribe",
+        language=language_code,
+        beam_size=5,
+        best_of=3,
+        temperature=0,
+        condition_on_previous_text=False,
+        vad_filter=True,
+        word_timestamps=False,
+        no_speech_threshold=0.6,
+        compression_ratio_threshold=2.4
+    )
+
+    print(f"[Whisper] Detected language: {info.language}")
+
+    transcript_parts = []
+
+    for segment in segments:
+
+        text = segment.text.strip()
+
+        if text:
+            transcript_parts.append(text)
+
+    transcript = " ".join(transcript_parts)
+
+    elapsed = time.perf_counter() - start
+
+    print(
+        f"[Whisper] Completed in {elapsed:.2f}s | "
+        f"Characters: {len(transcript)}"
+    )
+
+    return transcript
+
+
+# ==========================================
+# SARVAM API
+# ==========================================
+
+def _send_to_sarvam(piece_path: str) -> str:
+
+    headers = {
+        "api-subscription-key": SARVAM_API_KEY
+    }
+
+    with open(piece_path, "rb") as f:
+
+        files = {
+            "file": (
+                os.path.basename(piece_path),
+                f,
+                "audio/wav"
+            )
+        }
+
+        data = {
+            "model": SARVAM_MODEL,
+            "with_diarization": "false"
+        }
+
+        response = session.post(
+            SARVAM_STT_TRANSLATE_URL,
+            headers=headers,
+            files=files,
+            data=data,
+            timeout=120
+        )
+
+    if not response.ok:
+
+        print(f"Sarvam error: {response.status_code}")
+        print(response.text)
+
+        response.raise_for_status()
+
+    return response.json().get("transcript", "")
+
+
+# ==========================================
+# SARVAM TRANSCRIPTION
+# ==========================================
+
+def transcribe_chunk_sarvam(chunk_path: str) -> str:
+
+    if not SARVAM_API_KEY:
+        raise RuntimeError("SARVAM_API_KEY is missing")
+
+    start = time.perf_counter()
+
+    audio = AudioSegment.from_wav(chunk_path)
+
+    piece_ms = SARVAM_PIECE_SECONDS * 1000
+
+    total_pieces = (
+        len(audio) + piece_ms - 1
+    ) // piece_ms
+
+    transcript_parts = []
+
+    for i, piece_start in enumerate(
+        range(0, len(audio), piece_ms)
+    ):
+
+        piece = audio[
+            piece_start:piece_start + piece_ms
+        ]
+
+        piece_path = f"{chunk_path}_sv_{i}.wav"
+
+        piece.export(piece_path, format="wav")
+
+        try:
+
+            print(
+                f"[Sarvam] Piece {i + 1}/{total_pieces}"
+            )
+
+            text = _send_to_sarvam(piece_path)
+
+            if text:
+                transcript_parts.append(text)
+
+        finally:
+
+            if os.path.exists(piece_path):
+                os.remove(piece_path)
+
+    elapsed = time.perf_counter() - start
+
+    print(
+        f"[Sarvam] Chunk completed in {elapsed:.2f}s"
+    )
+
+    return " ".join(transcript_parts)
+
+
+# ==========================================
+# TRANSCRIPTION ROUTER
+# ==========================================
+
+def transcribe_chunk(
+    chunk_path: str,
+    language: str = "english"
+) -> str:
+
+    language = language.lower()
+
+    if language == "hinglish":
+
+        return transcribe_chunk_sarvam(chunk_path)
+
+    if language not in LANGUAGE_MAP:
+
+        raise ValueError(
+            f"Unsupported language: {language}. "
+            "Choose English or Hindi."
+        )
+
+    return transcribe_chunk_whisper(
+        chunk_path,
+        language=language
+    )
+
+
+# ==========================================
+# TRANSCRIBE ALL CHUNKS
+# ==========================================
+
+def transcribe_all(
+    chunks: list,
+    language: str = "english"
+) -> str:
+
+    language = language.lower()
+
+    full_transcript = []
+
+    if language == "hinglish":
+        engine = "Sarvam AI"
+
+    elif language in LANGUAGE_MAP:
+        engine = "Faster-Whisper"
+
+    else:
+        raise ValueError(
+            f"Unsupported language: {language}"
+        )
+
+    print(f"\nUsing {engine} for transcription.")
+
+    overall_start = time.perf_counter()
+
+    for i, chunk in enumerate(chunks):
+
+        print(
+            f"\n========== CHUNK {i + 1}/{len(chunks)} =========="
+        )
+
+        chunk_start = time.perf_counter()
+
+        text = transcribe_chunk(
+            chunk,
+            language=language
+        )
+
+        if text:
+            full_transcript.append(text)
+
+        chunk_elapsed = time.perf_counter() - chunk_start
+
+        print(
+            f"Chunk {i + 1} completed in "
+            f"{chunk_elapsed:.2f}s"
+        )
+
+    total_elapsed = time.perf_counter() - overall_start
+
+    print("\n================================")
+    print("TRANSCRIPTION COMPLETE")
+    print(f"Total time: {total_elapsed:.2f}s")
+    print(f"Total chunks: {len(chunks)}")
+    print("================================")
+
+    return " ".join(full_transcript)
+
+
+========== C:\Users\hp220\OneDrive\Desktop\ai vid assistant\core\vector_store.py ==========
+
+import os
+from langchain_chroma import Chroma
+from langchain_huggingface import HuggingFaceEmbeddings
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+from langchain_core.documents import Document
+
+CHROMA_DIR = "vector_db"
+COLLECTION_NAME = "meeting_transcript"
+EMBEDDING_MODEL = "all-MiniLM-L6-v2"
+
+
+from functools import lru_cache
+
+@lru_cache(maxsize=1)
+def get_embeddings():
+
+    return HuggingFaceEmbeddings(
+        model_name=EMBEDDING_MODEL,
+        model_kwargs={"device": "cpu"}
+    )
+
+def build_vector_store(transcript: str) -> Chroma:
+
+    print("Building vector store")
+
+    splitter = RecursiveCharacterTextSplitter(
+        chunk_size=1000,
+        chunk_overlap=150
+    )
+
+    chunks = splitter.split_text(transcript)
+
+    docs = [
+        Document(
+            page_content=chunk,
+            metadata={"chunk_index": i}
+        )
+        for i, chunk in enumerate(chunks)
+    ]
+
+    embeddings = get_embeddings()
+
+    vector_store = Chroma.from_documents(
+        documents=docs,
+        embedding=embeddings,
+        collection_name=COLLECTION_NAME,
+        persist_directory=CHROMA_DIR
+    )
+
+    print(f"Stored {len(docs)} documents.")
+
+    return vector_store
+
+
+
+def load_vector_store() -> Chroma:
+
+    embeddings = get_embeddings()
+
+    vector_store = Chroma(
+        collection_name=COLLECTION_NAME,
+        embedding_function=embeddings,
+        persist_directory=CHROMA_DIR
+    )
+
+    return vector_store
+
+
+def get_retriever(vector_store: Chroma, k: int = 4):
+
+    return vector_store.as_retriever(
+        search_type="mmr",
+        search_kwargs={
+            "k": k,
+            "fetch_k": 15,
+            "lambda_mult": 0.6
+        }
+    )
+
+
+========== C:\Users\hp220\OneDrive\Desktop\ai vid assistant\utils\audio_processor.py ==========
+
+import yt_dlp
+from pydub import AudioSegment
+import os
+from pydub.silence import detect_silence
+
+DOWNLOAD_DIR = 'downloades'
+os.makedirs(DOWNLOAD_DIR,exist_ok = True)
+AudioSegment.converter = r"C:\Users\hp220\AppData\Local\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-9.1-full_build\bin\ffmpeg.exe"
+
+def download_youtube_audio(url :str) ->str:
+    output_path = os.path.join(DOWNLOAD_DIR, "%(title)s.%(ext)s")
+
+    ydl_opts = {
+    "format": "bestaudio/best",
+    "outtmpl": output_path,
+    "ffmpeg_location": r"C:\Users\hp220\AppData\Local\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-9.1-full_build\bin",
+    "postprocessors": [
+        {
+            "key": "FFmpegExtractAudio",
+            "preferredcodec": "wav",
+        }
+    ],
+    "quiet": True,
+}
+    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        info = ydl.extract_info(url, download=True)
+        filename = os.path.splitext(ydl.prepare_filename(info))[0] + ".wav"
+    return filename
+
+
+
+def convert_to_wav(input_path: str) -> str:
+    """Convert any audio/video file to WAV format using pydub."""
+    output_path = os.path.splitext(input_path)[0] + "_converted.wav"
+    audio = AudioSegment.from_file(input_path)
+    audio = audio.set_channels(1).set_frame_rate(16000) #16khz
+    audio.export(output_path, format="wav")
+    return output_path
+
+
+# 10 mins chunking
+# def chunk_audio(wav_path : str , chunk_minutes : int = 10) -> list:
+#     audio = AudioSegment.from_wav(wav_path)
+#     chunk_ms = chunk_minutes * 60 * 1000 
+
+#     chunks = []
+
+#     for i, start in enumerate(range(0,len(audio),chunk_ms)):
+#         chunk = audio[start : start + chunk_ms]
+#         base_name = os.path.splitext(wav_path)[0]
+#         chunk_path = f"{base_name}_chunk_{i}.wav"
+#         chunk.export(chunk_path , format = "wav")
+
+#         chunks.append(chunk_path)
+    
+#     return chunks
+
+# silence based chunking
+def chunk_audio(wav_path: str, chunk_minutes: int = 10) -> list:
+
+    audio = AudioSegment.from_wav(wav_path)
+
+    chunk_ms = chunk_minutes * 60 * 1000
+
+    # Detect silence in the audio
+    silence_ranges = detect_silence(
+        audio,
+        min_silence_len=1000,  # Silence must last at least 1 second
+        silence_thresh=-40,   # Audio below -40 dBFS is considered silence
+        seek_step=100
+    )
+
+    chunks = []
+    start = 0
+    base_name = os.path.splitext(wav_path)[0]
+
+    while start < len(audio):
+
+        # Maximum chunk boundary
+        end = min(start + chunk_ms, len(audio))
+
+        # Find silence near the maximum boundary
+        possible_splits = [
+            (silence_start + silence_end) // 2
+            for silence_start, silence_end in silence_ranges
+                    if start + chunk_ms * 0.8 <= (silence_start + silence_end) // 2 <= end
+                    ]
+
+        # Choose the last available silence point
+        if possible_splits:
+            end = possible_splits[-1]
+
+        chunk = audio[start:end]
+
+        chunk_path = f"{base_name}_chunk_{len(chunks)}.wav"
+
+        chunk.export(chunk_path, format="wav")
+        chunks.append(chunk_path)
+
+        start = end
+
+    return chunks
+
+
+# final function
+def process_input(source: str) -> list:
+    if source.startswith("http://") or source.startswith("https://"):
+        print("Detected YouTube URL. Downloading audio...")
+        wav_path = download_youtube_audio(source)
+    else:
+        print("Detected local file. Converting to WAV...")
+        wav_path = convert_to_wav(source)
+
+    print("Chunking audio...")
+    chunks = chunk_audio(wav_path)
+    print(f"Audio ready — {len(chunks)} chunk(s) created.")
+    return chunks
+
+
+========== C:\Users\hp220\OneDrive\Desktop\ai vid assistant\frontend\index.html ==========
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>AI Video Assistant</title>
+    <link rel="stylesheet" href="/style.css">
+</head>
+
+<body>
+
+<div class="layout">
+
+    <aside class="sidebar">
+
+        <div class="brand">🎬 AI<br>Video</div>
+        <div class="sub">Meeting Intelligence</div>
+
+        <hr>
+
+        <span class="badge purple">Input</span>
+
+        <label for="source">YouTube URL</label>
+        <input
+            id="source"
+            type="text"
+            placeholder="https://youtube.com/watch?v=..."
+        >
+
+        <label for="file">…or upload a file</label>
+        <input
+            id="file"
+            type="file"
+            accept="audio/*,video/*"
+        >
+
+        <label for="language">Transcription Language</label>
+        <select id="language">
+            <option value="english">English</option>
+            <option value="hindi">Hindi</option>
+        </select>
+
+        <label for="mode">Analysis Mode</label>
+        <select id="mode">
+            <option value="video">General Video</option>
+            <option value="meeting">Meeting</option>
+        </select>
+
+        <button id="analyzeBtn" class="primary">
+            ⚡ Analyse
+        </button>
+
+    </aside>
+
+
+    <main>
+
+        <h1 class="hero">AI Video Assistant</h1>
+
+        <div class="sub">
+            Transcribe · Summarise · Chat with your videos and meetings
+        </div>
+
+        <div id="pipeline" class="pipeline" hidden>
+            <div id="steps" class="steps"></div>
+        </div>
+
+        <hr>
+
+        <div id="msg" class="msg" hidden></div>
+
+
+        <section id="empty" class="empty">
+
+            <div class="big">🎬</div>
+
+            <h2>Ready to analyse</h2>
+
+            <p>
+                Paste a YouTube URL or upload a file,
+                choose a language and analysis mode,
+                and hit <strong>Analyse</strong>.
+            </p>
+
+        </section>
+
+
+        <section id="results" hidden>
+
+            <div class="card">
+
+                <div class="card-title">
+                    📌 Session title
+                </div>
+
+                <div id="title" class="title"></div>
+
+            </div>
+
+
+            <div class="row two">
+
+                <div class="card">
+
+                    <div class="card-title">
+                        📋 Summary
+                    </div>
+
+                    <div id="summary" class="body"></div>
+
+                </div>
+
+
+                <details class="card">
+
+                    <summary class="card-title">
+                        📝 Full transcript
+                    </summary>
+
+                    <div id="transcript" class="transcript"></div>
+
+                </details>
+
+            </div>
+
+
+            <div class="row three">
+
+                <div class="card">
+
+                    <div class="card-title">
+                        ✅ Action items
+                    </div>
+
+                    <div id="actions" class="body"></div>
+
+                </div>
+
+
+                <div class="card">
+
+                    <div class="card-title">
+                        🔑 Key decisions
+                    </div>
+
+                    <div id="decisions" class="body"></div>
+
+                </div>
+
+
+                <div class="card">
+
+                    <div class="card-title">
+                        ❓ Open questions
+                    </div>
+
+                    <div id="questions" class="body"></div>
+
+                </div>
+
+            </div>
+
+
+            <hr>
+
+            <h2>💬 Chat with your content</h2>
+
+            <div id="chat" class="chat">
+
+                <div class="hint">
+                    Ask anything about your transcript.
+                </div>
+
+            </div>
+
+
+            <div class="chat-input">
+
+                <input
+                    id="question"
+                    type="text"
+                    placeholder="What were the main decisions made?"
+                >
+
+                <button id="sendBtn" class="primary">
+                    Send
+                </button>
+
+                <button id="clearBtn" class="ghost">
+                    Clear
+                </button>
+
+            </div>
+
+        </section>
+
+    </main>
+
+</div>
+
+<script src="/app.js"></script>
+
+</body>
+</html>
+
+
+========== C:\Users\hp220\OneDrive\Desktop\ai vid assistant\frontend\style.css ==========
+
+@import url('https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&display=swap');
+
+:root {
+    --bg: #0a0a0f;
+    --surface: #111118;
+    --surface-2: #1a1a25;
+    --border: #2a2a3a;
+    --accent: #7c3aed;
+    --glow: #9f67ff;
+    --cyan: #06b6d4;
+    --text: #e8e8f0;
+    --muted: #7070a0;
+    --ok: #10b981;
+    --danger: #ef4444;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.7 'JetBrains Mono', ui-monospace, monospace;
+    background-image:
+        linear-gradient(rgba(124,58,237,.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(124,58,237,.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+}
+
+h1, h2, .brand, .title, .card-title {
+    font-family: 'Syne', system-ui, sans-serif;
+}
+
+hr {
+    border: 0;
+    border-top: 1px solid var(--border);
+    margin: 1.25rem 0;
+}
+
+.layout {
+    display: grid;
+    grid-template-columns: 330px 1fr;
+    min-height: 100vh;
+}
+
+.sidebar {
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    padding: 1.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: .35rem;
+}
+
+main {
+    padding: 2rem 2.5rem;
+    min-width: 0;
+}
+
+.brand {
+    font-size: 1.6rem;
+    font-weight: 800;
+    line-height: 1.1;
+}
+
+.hero {
+    font-size: clamp(2rem, 5vw, 3.2rem);
+    font-weight: 800;
+    line-height: 1.1;
+    margin: 0;
+    background: linear-gradient(135deg, #fff, var(--glow) 50%, var(--cyan));
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+
+.sub {
+    font-size: .75rem;
+    color: var(--muted);
+    letter-spacing: .2em;
+    text-transform: uppercase;
+    margin-top: .4rem;
+}
+
+.badge {
+    align-self: flex-start;
+    padding: .1rem .6rem;
+    border-radius: 4px;
+    font-size: .65rem;
+    font-weight: 600;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+}
+
+.badge.purple {
+    background: rgba(124,58,237,.2);
+    color: var(--glow);
+    border: 1px solid rgba(124,58,237,.3);
+}
+
+.badge.green {
+    background: rgba(16,185,129,.15);
+    color: var(--ok);
+    border: 1px solid rgba(16,185,129,.3);
+}
+
+label {
+    color: var(--muted);
+    font-size: .78rem;
+    margin-top: .6rem;
+}
+
+input[type=text],
+input[type=file],
+select {
+    width: 100%;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    font: inherit;
+    padding: .55rem .7rem;
+}
+
+input:focus,
+select:focus,
+button:focus-visible,
+summary:focus-visible {
+    outline: 2px solid var(--glow);
+    outline-offset: 2px;
+}
+
+button {
+    font: 700 .85rem 'Syne', sans-serif;
+    letter-spacing: .05em;
+    border: 0;
+    border-radius: 8px;
+    padding: .6rem 1.3rem;
+    color: #fff;
+    cursor: pointer;
+    transition: transform .15s, box-shadow .15s;
+}
+
+button.primary {
+    background: linear-gradient(135deg, var(--accent), #5b21b6);
+    margin-top: 1rem;
+}
+
+button.primary:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 8px 25px rgba(124,58,237,.4);
+}
+
+button:disabled {
+    opacity: .5;
+    cursor: wait;
+    transform: none;
+    box-shadow: none;
+}
+
+button.ghost {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+}
+
+.pipeline {
+    margin-top: 1.1rem;
+}
+
+.steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+}
+
+.step {
+    display: flex;
+    align-items: center;
+    gap: .6rem;
+    padding: .45rem .8rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: .8rem;
+}
+
+.dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--border);
+    flex-shrink: 0;
+}
+
+.dot.active {
+    background: var(--glow);
+    box-shadow: 0 0 8px var(--glow);
+    animation: pulse 1.5s infinite;
+}
+
+.dot.done {
+    background: var(--ok);
+}
+
+.dot.error {
+    background: var(--danger);
+}
+
+@keyframes pulse {
+    50% {
+        opacity: .4;
+    }
+}
+
+.card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 1.25rem 1.5rem;
+    margin-bottom: 1rem;
+    position: relative;
+    overflow: hidden;
+}
+
+.card::before {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 3px;
+    background: linear-gradient(180deg, var(--accent), var(--cyan));
+}
+
+.card-title {
+    font-size: .72rem;
+    font-weight: 700;
+    letter-spacing: .15em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: .6rem;
+}
+
+.title {
+    font-size: 1.4rem;
+    font-weight: 700;
+}
+
+.body {
+    font-size: .875rem;
+}
+
+.body ul {
+    margin: .2rem 0;
+    padding-left: 1.2rem;
+}
+
+.body p {
+    margin: .3rem 0;
+}
+
+.transcript {
+    margin-top: .8rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 1rem;
+    max-height: 300px;
+    overflow: auto;
+    color: var(--muted);
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-size: .82rem;
+}
+
+.row {
+    display: grid;
+    gap: 1rem;
+}
+
+.row.two {
+    grid-template-columns: 3fr 2fr;
+}
+
+.row.three {
+    grid-template-columns: repeat(3, 1fr);
+}
+
+.row > .card {
+    margin-bottom: 0;
+}
+
+.row + .row {
+    margin-top: 1rem;
+}
+
+.chat {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 1.25rem;
+    max-height: 420px;
+    overflow: auto;
+    margin-bottom: 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.hint {
+    color: var(--muted);
+    text-align: center;
+    padding: 1.5rem;
+}
+
+.bubble {
+    padding: .6rem 1rem;
+    border-radius: 10px;
+    max-width: 90%;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.bubble.user {
+    align-self: flex-end;
+    background: rgba(124,58,237,.15);
+    border: 1px solid rgba(124,58,237,.25);
+}
+
+.bubble.bot {
+    align-self: flex-start;
+    background: rgba(6,182,212,.1);
+    border: 1px solid rgba(6,182,212,.2);
+}
+
+.chat-input {
+    display: flex;
+    gap: .5rem;
+}
+
+.chat-input input {
+    flex: 1;
+}
+
+.chat-input button {
+    margin: 0;
+}
+
+.msg {
+    padding: .8rem 1rem;
+    border-radius: 8px;
+    margin-bottom: 1rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+}
+
+.msg.error {
+    border-color: var(--danger);
+    color: #fca5a5;
+}
+
+.empty {
+    text-align: center;
+    padding: 4rem 1rem;
+}
+
+.empty .big {
+    font-size: 3.5rem;
+}
+
+.empty p {
+    color: var(--muted);
+    max-width: 380px;
+    margin: .5rem auto;
+}
+
+.body h4 {
+    font: 700 .95rem 'Syne', sans-serif;
+    margin: .7rem 0 .2rem;
+}
+
+.body code {
+    background: var(--surface-2);
+    padding: 0 .3rem;
+    border-radius: 4px;
+}
+
+[hidden] {
+    display: none !important;
+}
+
+@media (max-width: 900px) {
+
+    .layout {
+        grid-template-columns: 1fr;
+    }
+
+    .sidebar {
+        border-right: 0;
+        border-bottom: 1px solid var(--border);
+    }
+
+    main {
+        padding: 1.25rem;
+    }
+
+    .row.two,
+    .row.three {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    * {
+        animation: none !important;
+        transition: none !important;
+    }
+}
+
+
+========== C:\Users\hp220\OneDrive\Desktop\ai vid assistant\frontend\app.js ==========
+
+const $ = (id) => document.getElementById(id);
+
+
+// ==========================================
+// PIPELINE STEPS
+// ==========================================
+
+const STEPS = [
+    ["audio", "🔊", "Audio processing"],
+    ["transcript", "📝", "Transcription"],
+    ["title", "🏷️", "Title generation"],
+    ["summary", "📋", "Summarisation"],
+    ["extract", "🔍", "Extraction"],
+    ["rag", "🧠", "RAG engine"],
+];
+
+let jobId = null;
+let timer = null;
+let history = [];
+
+
+// ==========================================
+// HTML ESCAPING
+// ==========================================
+
+const esc = (s) =>
+    String(s ?? "").replace(/[&<>"']/g, (c) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+    }[c]));
+
+
+// ==========================================
+// TEXT FORMATTING
+// ==========================================
+
+function inline(s) {
+
+    return s
+        .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+        .replace(/(^|[^*])\*(?!\s)([^*]+?)\*(?!\*)/g, "$1<em>$2</em>")
+        .replace(/`([^`]+)`/g, "<code>$1</code>")
+        .replace(/\*\*/g, "");
+}
+
+
+function render(text) {
+
+    if (Array.isArray(text)) {
+        text = text.map((t) => "- " + t).join("\n");
+    }
+
+    let html = "";
+    let inList = false;
+
+    for (const raw of esc(text).split("\n")) {
+
+        const line = raw.trim();
+
+        const h = line.match(/^#{1,6}\s+(.*)/);
+
+        const li = line.match(/^(?:[-*•]|\d+[.)])\s+(.*)/);
+
+        if (li) {
+
+            if (!inList) {
+                html += "<ul>";
+                inList = true;
+            }
+
+            html += `<li>${inline(li[1])}</li>`;
+
+            continue;
+        }
+
+        if (inList) {
+            html += "</ul>";
+            inList = false;
+        }
+
+        if (h) {
+            html += `<h4>${inline(h[1])}</h4>`;
+        }
+
+        else if (line) {
+            html += `<p>${inline(line)}</p>`;
+        }
+    }
+
+    return html + (inList ? "</ul>" : "");
+}
+
+
+// ==========================================
+// MESSAGE DISPLAY
+// ==========================================
+
+function showMsg(text, isError = false) {
+
+    const el = $("msg");
+
+    el.textContent = text;
+
+    el.hidden = !text;
+
+    el.className = "msg" + (isError ? " error" : "");
+}
+
+
+// ==========================================
+// PIPELINE DISPLAY
+// ==========================================
+
+function renderSteps(steps) {
+
+    $("pipeline").hidden = false;
+
+    $("steps").innerHTML = STEPS.map(([k, icon, label]) => {
+
+        const state = steps[k] || "pending";
+
+        return `
+            <div class="step">
+                <span class="dot ${state}"></span>
+                <span>${icon} ${label}</span>
+            </div>
+        `;
+
+    }).join("");
+}
+
+
+// ==========================================
+// DISPLAY ANALYSIS RESULTS
+// ==========================================
+
+function renderResult(r) {
+
+    $("title").textContent = r.title || "Untitled";
+
+    $("summary").innerHTML = render(r.summary || "");
+
+    $("transcript").textContent = r.transcript || "";
+
+    $("actions").innerHTML = render(r.action_items || []);
+
+    $("decisions").innerHTML = render(r.key_decisions || []);
+
+    $("questions").innerHTML = render(r.open_questions || []);
+
+    $("empty").hidden = true;
+
+    $("results").hidden = false;
+
+    history = [];
+
+    renderChat();
+}
+
+
+// ==========================================
+// ANALYZE BUTTON
+// ==========================================
+
+$("analyzeBtn").onclick = async () => {
+
+    const source = $("source").value.trim();
+
+    const file = $("file").files[0];
+
+    const language = $("language").value;
+
+    const mode = $("mode").value;
+
+
+    // Validate input
+
+    if (!source && !file) {
+
+        showMsg(
+            "Enter a YouTube URL or choose a file.",
+            true
+        );
+
+        return;
+    }
+
+
+    // Clear previous polling
+
+    clearTimeout(timer);
+
+    jobId = null;
+
+
+    // Create form data
+
+    const fd = new FormData();
+
+    fd.append("source", source);
+
+    fd.append("language", language);
+
+    fd.append("mode", mode);
+
+    if (file) {
+        fd.append("file", file);
+    }
+
+
+    // Update interface
+
+    $("analyzeBtn").disabled = true;
+
+    $("results").hidden = true;
+
+    $("empty").hidden = true;
+
+    $("pipeline").hidden = false;
+
+    showMsg("");
+
+    renderSteps({});
+
+
+    try {
+
+        const res = await fetch("/api/analyze", {
+            method: "POST",
+            body: fd
+        });
+
+
+        const data = await res.json();
+
+
+        if (!res.ok) {
+
+            throw new Error(
+                data.detail || "Could not start analysis."
+            );
+        }
+
+
+        jobId = data.job_id;
+
+        poll();
+
+    }
+
+    catch (e) {
+
+        $("analyzeBtn").disabled = false;
+
+        $("pipeline").hidden = true;
+
+        $("empty").hidden = false;
+
+        showMsg(e.message, true);
+
+    }
+
+};
+
+
+// ==========================================
+// JOB STATUS POLLING
+// ==========================================
+
+async function poll() {
+
+    try {
+
+        const res = await fetch(`/api/jobs/${jobId}`);
+
+        const job = await res.json();
+
+
+        if (!res.ok) {
+
+            throw new Error(
+                job.detail || "Could not retrieve job status."
+            );
+        }
+
+
+        renderSteps(job.steps);
+
+
+        if (job.status === "running") {
+
+            timer = setTimeout(poll, 1500);
+
+            return;
+        }
+
+
+        $("analyzeBtn").disabled = false;
+
+
+        if (job.status === "done") {
+
+            showMsg("");
+
+            $("pipeline").hidden = true;
+
+            renderResult(job.result);
+
+        }
+
+        else {
+
+            $("pipeline").hidden = true;
+
+            $("empty").hidden = false;
+
+            showMsg(
+                "Analysis failed: " + (job.error || "Unknown error"),
+                true
+            );
+
+        }
+
+    }
+
+    catch (e) {
+
+        $("analyzeBtn").disabled = false;
+
+        $("pipeline").hidden = true;
+
+        $("empty").hidden = false;
+
+        showMsg(
+            "Error: " + e.message,
+            true
+        );
+
+    }
+
+}
+
+
+// ==========================================
+// CHAT DISPLAY
+// ==========================================
+
+function renderChat() {
+
+    $("chat").innerHTML = history.length
+
+        ? history.map((m) => `
+            <div class="bubble ${m.role}">
+                ${esc(m.text)}
+            </div>
+        `).join("")
+
+        : `
+            <div class="hint">
+                Ask anything about your transcript.
+            </div>
+        `;
+
+    $("chat").scrollTop = $("chat").scrollHeight;
+
+}
+
+
+// ==========================================
+// CHAT WITH RAG
+// ==========================================
+
+async function send() {
+
+    const q = $("question").value.trim();
+
+    if (!q || !jobId) {
+        return;
+    }
+
+
+    $("question").value = "";
+
+    $("sendBtn").disabled = true;
+
+
+    history.push(
+        {
+            role: "user",
+            text: q
+        },
+        {
+            role: "bot",
+            text: "Thinking…"
+        }
+    );
+
+    renderChat();
+
+
+    try {
+
+        const res = await fetch("/api/chat", {
+
+            method: "POST",
+
+            headers: {
+                "Content-Type": "application/json"
+            },
+
+            body: JSON.stringify({
+                job_id: jobId,
+                question: q
+            })
+
+        });
+
+
+        const data = await res.json();
+
+
+        history[history.length - 1].text = res.ok
+
+            ? data.answer
+
+            : "Error: " + (data.detail || "Something went wrong.");
+
+    }
+
+    catch (e) {
+
+        history[history.length - 1].text =
+            "Error: Could not reach the server.";
+
+    }
+
+
+    $("sendBtn").disabled = false;
+
+    renderChat();
+
+}
+
+
+// ==========================================
+// CHAT BUTTON EVENTS
+// ==========================================
+
+$("sendBtn").onclick = send;
+
+
+$("question").addEventListener("keydown", (e) => {
+
+    if (e.key === "Enter") {
+        send();
+    }
+
+});
+
+
+$("clearBtn").onclick = () => {
+
+    history = [];
+
+    renderChat();
+
+};
+
+
+========== C:\Users\hp220\OneDrive\Desktop\ai vid assistant\requirements.txt ==========
+
+# Python >= 3.10
+
+# Streamlit UI
+streamlit>=1.35.0
+
+# Audio / Video Processing
+yt-dlp
+pydub
+ffmpeg-python
+faster-whisper
+
+# Translation
+deep-translator
+
+# LLM - Groq
+langchain
+langchain-core
+langchain-community
+langchain-groq
+
+# RAG Pipeline
+chromadb
+sentence-transformers
+langchain-huggingface
+huggingface-hub
+tiktoken
+langchain-chroma
+langchain-text-splitters
+langchain-huggingface
+sentence-transformers
+
+# PDF Export
+reportlab
+fpdf2
+
+# Utilities
+python-dotenv
+numpy
+tqdm
+requests
+fastapi
+uvicorn[standard]
+python-multipart
+python-dotenv
+
+
+========== C:\Users\hp220\OneDrive\Desktop\ai vid assistant\pyproject.toml ==========
+
+[project]
+name = "ai-vid-assistant"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi>=0.162.5",
+    "python-multipart>=0.0.32",
+    "uvicorn>=0.54.0",
+]
+
+
+========== C:\Users\hp220\OneDrive\Desktop\ai vid assistant\packages.txt ==========
+
+ffmpeg

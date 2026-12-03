@@ -1,0 +1,24 @@
+# Audio and video processing
+yt-dlp
+pydub
+faster-whisper
+
+# Backend
+fastapi
+uvicorn[standard]
+python-multipart
+
+# Environment and HTTP
+python-dotenv
+requests
+
+# LLM
+langchain-core
+langchain-groq
+
+# RAG and vector database
+langchain-chroma
+langchain-huggingface
+langchain-text-splitters
+chromadb
+sentence-transformers

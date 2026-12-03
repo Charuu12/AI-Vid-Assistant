@@ -1,0 +1,675 @@
+@import url('https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&display=swap');
+
+
+:root {
+    --bg: #0a0a0f;
+    --surface: #111118;
+    --surface-2: #1a1a25;
+    --border: #2a2a3a;
+    --accent: #7c3aed;
+    --glow: #9f67ff;
+    --cyan: #06b6d4;
+    --text: #e8e8f0;
+    --muted: #7070a0;
+    --ok: #10b981;
+    --danger: #ef4444;
+}
+
+
+/* ==========================================
+   GLOBAL STYLES
+========================================== */
+
+* {
+    box-sizing: border-box;
+}
+
+html {
+    scroll-behavior: smooth;
+}
+
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.7 'JetBrains Mono', ui-monospace, monospace;
+
+    background-image:
+        linear-gradient(rgba(124,58,237,.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(124,58,237,.03) 1px, transparent 1px);
+
+    background-size: 40px 40px;
+}
+
+h1, h2, .brand, .title, .card-title {
+    font-family: 'Syne', system-ui, sans-serif;
+}
+
+hr {
+    border: 0;
+    border-top: 1px solid var(--border);
+    margin: 1.25rem 0;
+}
+
+
+/* ==========================================
+   MAIN LAYOUT
+========================================== */
+
+.layout {
+    display: grid;
+    grid-template-columns: 330px minmax(0, 1fr);
+    min-height: 100vh;
+}
+
+.sidebar {
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    padding: 1.5rem;
+
+    display: flex;
+    flex-direction: column;
+    gap: .35rem;
+
+    min-width: 0;
+}
+
+main {
+    padding: 2rem 2.5rem;
+    min-width: 0;
+}
+
+.brand {
+    font-size: 1.6rem;
+    font-weight: 800;
+    line-height: 1.1;
+}
+
+.hero {
+    font-size: clamp(2rem, 5vw, 3.2rem);
+    font-weight: 800;
+    line-height: 1.1;
+    margin: 0;
+
+    background: linear-gradient(
+        135deg,
+        #fff,
+        var(--glow) 50%,
+        var(--cyan)
+    );
+
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+
+.sub {
+    font-size: .75rem;
+    color: var(--muted);
+    letter-spacing: .2em;
+    text-transform: uppercase;
+    margin-top: .4rem;
+}
+
+
+/* ==========================================
+   BADGES
+========================================== */
+
+.badge {
+    align-self: flex-start;
+    padding: .1rem .6rem;
+    border-radius: 4px;
+    font-size: .65rem;
+    font-weight: 600;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+}
+
+.badge.purple {
+    background: rgba(124,58,237,.2);
+    color: var(--glow);
+    border: 1px solid rgba(124,58,237,.3);
+}
+
+.badge.green {
+    background: rgba(16,185,129,.15);
+    color: var(--ok);
+    border: 1px solid rgba(16,185,129,.3);
+}
+
+
+/* ==========================================
+   INPUTS
+========================================== */
+
+label {
+    color: var(--muted);
+    font-size: .78rem;
+    margin-top: .6rem;
+}
+
+input[type=text],
+input[type=file],
+select {
+    width: 100%;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    font: inherit;
+    padding: .65rem .7rem;
+    min-width: 0;
+}
+
+input[type=file] {
+    font-size: .75rem;
+    cursor: pointer;
+}
+
+input[type=file]::file-selector-button {
+    background: var(--accent);
+    border: 0;
+    border-radius: 5px;
+    color: white;
+    padding: .35rem .6rem;
+    margin-right: .6rem;
+    cursor: pointer;
+    font: inherit;
+}
+
+input::placeholder {
+    color: #62627d;
+}
+
+select {
+    cursor: pointer;
+}
+
+input:focus,
+select:focus,
+button:focus-visible,
+summary:focus-visible {
+    outline: 2px solid var(--glow);
+    outline-offset: 2px;
+}
+
+
+/* ==========================================
+   BUTTONS
+========================================== */
+
+button {
+    font: 700 .85rem 'Syne', sans-serif;
+    letter-spacing: .05em;
+    border: 0;
+    border-radius: 8px;
+    padding: .65rem 1.3rem;
+    color: #fff;
+    cursor: pointer;
+
+    transition:
+        transform .15s,
+        box-shadow .15s,
+        opacity .15s;
+}
+
+button.primary {
+    background: linear-gradient(
+        135deg,
+        var(--accent),
+        #5b21b6
+    );
+
+    margin-top: 1rem;
+}
+
+button.primary:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 8px 25px rgba(124,58,237,.4);
+}
+
+button.ghost {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+}
+
+button.ghost:hover:not(:disabled) {
+    background: #252536;
+}
+
+button:disabled {
+    opacity: .5;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
+}
+
+
+/* ==========================================
+   PIPELINE
+========================================== */
+
+.pipeline {
+    margin-top: 1.1rem;
+}
+
+.steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+}
+
+.step {
+    display: flex;
+    align-items: center;
+    gap: .6rem;
+    padding: .45rem .8rem;
+
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+
+    font-size: .8rem;
+}
+
+.dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--border);
+    flex-shrink: 0;
+}
+
+.dot.active {
+    background: var(--glow);
+    box-shadow: 0 0 8px var(--glow);
+    animation: pulse 1.5s infinite;
+}
+
+.dot.done {
+    background: var(--ok);
+    box-shadow: 0 0 6px rgba(16,185,129,.4);
+}
+
+.dot.error {
+    background: var(--danger);
+}
+
+@keyframes pulse {
+    50% {
+        opacity: .4;
+    }
+}
+
+
+/* ==========================================
+   CARDS
+========================================== */
+
+.card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+
+    padding: 1.25rem 1.5rem;
+    margin-bottom: 1rem;
+
+    position: relative;
+    overflow: hidden;
+    min-width: 0;
+}
+
+.card::before {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 3px;
+
+    background: linear-gradient(
+        180deg,
+        var(--accent),
+        var(--cyan)
+    );
+}
+
+.card-title {
+    font-size: .72rem;
+    font-weight: 700;
+    letter-spacing: .15em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: .6rem;
+}
+
+.title {
+    font-size: 1.4rem;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+.body {
+    font-size: .875rem;
+    overflow-wrap: anywhere;
+}
+
+.body ul {
+    margin: .2rem 0;
+    padding-left: 1.2rem;
+}
+
+.body li {
+    margin-bottom: .35rem;
+}
+
+.body p {
+    margin: .3rem 0;
+}
+
+.body h4 {
+    font: 700 .95rem 'Syne', sans-serif;
+    margin: .7rem 0 .2rem;
+}
+
+.body code {
+    background: var(--surface-2);
+    padding: 0 .3rem;
+    border-radius: 4px;
+}
+
+
+/* ==========================================
+   TRANSCRIPT
+========================================== */
+
+.transcript {
+    margin-top: .8rem;
+
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+
+    padding: 1rem;
+
+    max-height: 350px;
+    overflow: auto;
+
+    color: var(--muted);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+
+    font-size: .82rem;
+    line-height: 1.8;
+}
+
+details summary {
+    cursor: pointer;
+}
+
+details summary:hover {
+    color: var(--glow);
+}
+
+
+/* ==========================================
+   RESULT GRID
+========================================== */
+
+.row {
+    display: grid;
+    gap: 1rem;
+}
+
+.row.two {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+}
+
+.row.three {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.row > .card {
+    margin-bottom: 0;
+}
+
+.row + .row {
+    margin-top: 1rem;
+}
+
+
+/* ==========================================
+   CHAT
+========================================== */
+
+.chat {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+
+    padding: 1.25rem;
+
+    max-height: 420px;
+    overflow-y: auto;
+
+    margin-bottom: 1rem;
+
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+
+    overflow-wrap: anywhere;
+}
+
+.hint {
+    color: var(--muted);
+    text-align: center;
+    padding: 1.5rem;
+}
+
+.bubble {
+    padding: .6rem 1rem;
+    border-radius: 10px;
+    max-width: 90%;
+
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.bubble.user {
+    align-self: flex-end;
+
+    background: rgba(124,58,237,.15);
+    border: 1px solid rgba(124,58,237,.25);
+}
+
+.bubble.bot {
+    align-self: flex-start;
+
+    background: rgba(6,182,212,.1);
+    border: 1px solid rgba(6,182,212,.2);
+}
+
+.chat-input {
+    display: flex;
+    gap: .5rem;
+    align-items: stretch;
+}
+
+.chat-input input {
+    flex: 1;
+    min-width: 0;
+}
+
+.chat-input button {
+    margin: 0;
+    flex-shrink: 0;
+}
+
+
+/* ==========================================
+   STATUS MESSAGES
+========================================== */
+
+.msg {
+    padding: .8rem 1rem;
+    border-radius: 8px;
+    margin-bottom: 1rem;
+
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+
+    overflow-wrap: anywhere;
+}
+
+.msg.error {
+    border-color: var(--danger);
+    color: #fca5a5;
+}
+
+
+/* ==========================================
+   EMPTY STATE
+========================================== */
+
+.empty {
+    text-align: center;
+    padding: 4rem 1rem;
+}
+
+.empty .big {
+    font-size: 3.5rem;
+}
+
+.empty p {
+    color: var(--muted);
+    max-width: 380px;
+    margin: .5rem auto;
+}
+
+
+/* ==========================================
+   SCROLLBARS
+========================================== */
+
+.transcript::-webkit-scrollbar,
+.chat::-webkit-scrollbar {
+    width: 6px;
+}
+
+.transcript::-webkit-scrollbar-thumb,
+.chat::-webkit-scrollbar-thumb {
+    background: var(--border);
+    border-radius: 10px;
+}
+
+
+/* ==========================================
+   HIDDEN ELEMENTS
+========================================== */
+
+[hidden] {
+    display: none !important;
+}
+
+
+/* ==========================================
+   RESPONSIVE DESIGN
+========================================== */
+
+@media (max-width: 1100px) {
+
+    .layout {
+        grid-template-columns: 280px minmax(0, 1fr);
+    }
+
+    main {
+        padding: 1.5rem;
+    }
+
+    .row.three {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+}
+
+
+@media (max-width: 900px) {
+
+    .layout {
+        grid-template-columns: 1fr;
+    }
+
+    .sidebar {
+        border-right: 0;
+        border-bottom: 1px solid var(--border);
+        padding: 1.25rem;
+    }
+
+    main {
+        padding: 1.25rem;
+    }
+
+    .row.two,
+    .row.three {
+        grid-template-columns: 1fr;
+    }
+
+}
+
+
+@media (max-width: 520px) {
+
+    main {
+        padding: 1rem;
+    }
+
+    .sidebar {
+        padding: 1rem;
+    }
+
+    .hero {
+        font-size: 2rem;
+    }
+
+    .chat-input {
+        flex-wrap: wrap;
+    }
+
+    .chat-input input {
+        flex-basis: 100%;
+    }
+
+    .chat-input button {
+        flex: 1;
+    }
+
+    .card {
+        padding: 1rem;
+    }
+
+    .step {
+        font-size: .7rem;
+    }
+
+    .empty {
+        padding: 2.5rem 1rem;
+    }
+
+}
+
+
+/* ==========================================
+   ACCESSIBILITY
+========================================== */
+
+@media (prefers-reduced-motion: reduce) {
+
+    *,
+    *::before,
+    *::after {
+        animation: none !important;
+        transition: none !important;
+        scroll-behavior: auto !important;
+    }
+
+}

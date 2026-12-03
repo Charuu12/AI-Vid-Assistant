@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>AI Video Assistant</title>
+    <link rel="stylesheet" href="/style.css">
+</head>
+
+<body>
+
+<div class="layout">
+
+    <aside class="sidebar">
+
+        <div class="brand">🎬 AI<br>Video</div>
+        <div class="sub">Video Intelligence</div>
+
+        <hr>
+
+        <span class="badge purple">Input</span>
+
+        <label for="source">YouTube URL</label>
+        <input
+            id="source"
+            type="text"
+            placeholder="https://youtube.com/watch?v=..."
+        >
+
+        <label for="file">…or upload a file</label>
+        <input
+            id="file"
+            type="file"
+            accept="audio/*,video/*"
+        >
+
+        <label for="language">Transcription Language</label>
+        <select id="language">
+            <option value="english">English</option>
+            <option value="hindi">Hindi</option>
+            <option value="hinglish">Hinglish</option>
+        </select>
+
+        <label for="mode">Analysis Mode</label>
+        <select id="mode">
+            <option value="video">General Video</option>
+            <option value="meeting">Meeting</option>
+        </select>
+
+        <button id="analyzeBtn" class="primary">
+            ⚡ Analyse
+        </button>
+
+    </aside>
+
+
+    <main>
+
+        <h1 class="hero">AI Video Assistant</h1>
+
+        <div class="sub">
+            Transcribe · Summarise · Chat with your videos and meetings
+        </div>
+
+        <div id="pipeline" class="pipeline" hidden>
+            <div id="steps" class="steps"></div>
+        </div>
+
+        <hr>
+
+        <div id="msg" class="msg" hidden></div>
+
+
+        <section id="empty" class="empty">
+
+            <div class="big">🎬</div>
+
+            <h2>Ready to analyse</h2>
+
+            <p>
+                Paste a YouTube URL or upload a file,
+                choose a language and analysis mode,
+                and hit <strong>Analyse</strong>.
+            </p>
+
+        </section>
+
+
+        <section id="results" hidden>
+
+            <div class="card">
+
+                <div class="card-title">
+                    📌 Session title
+                </div>
+
+                <div id="title" class="title"></div>
+
+            </div>
+
+
+            <div class="row two">
+
+                <div class="card">
+
+                    <div class="card-title">
+                        📋 Summary
+                    </div>
+
+                    <div id="summary" class="body"></div>
+
+                </div>
+
+
+                <details class="card">
+
+                    <summary class="card-title">
+                        📝 Full transcript
+                    </summary>
+
+                    <div id="transcript" class="transcript"></div>
+
+                </details>
+
+            </div>
+
+
+            <div class="row three">
+
+                <div class="card">
+
+                    <div class="card-title">
+                        ✅ Action items
+                    </div>
+
+                    <div id="actions" class="body"></div>
+
+                </div>
+
+
+                <div class="card">
+
+                    <div class="card-title">
+                        🔑 Key decisions
+                    </div>
+
+                    <div id="decisions" class="body"></div>
+
+                </div>
+
+
+                <div class="card">
+
+                    <div class="card-title">
+                        ❓ Open questions
+                    </div>
+
+                    <div id="questions" class="body"></div>
+
+                </div>
+
+            </div>
+
+
+            <hr>
+
+            <h2>💬 Chat with your content</h2>
+
+            <div id="chat" class="chat">
+
+                <div class="hint">
+                    Ask anything about your transcript.
+                </div>
+
+            </div>
+
+
+            <div class="chat-input">
+
+                <input
+                    id="question"
+                    type="text"
+                    placeholder="What were the main decisions made?"
+                >
+
+                <button id="sendBtn" class="primary">
+                    Send
+                </button>
+
+                <button id="clearBtn" class="ghost">
+                    Clear
+                </button>
+
+            </div>
+
+        </section>
+
+    </main>
+
+</div>
+
+<script src="/app.js"></script>
+
+</body>
+</html>
