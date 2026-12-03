@@ -37,11 +37,12 @@ STEPS = ["audio", "transcript", "title", "summary", "extract", "rag"]
 
 JOBS: dict[str, dict] = {}
 
-# Supported transcription languages
 SUPPORTED_LANGUAGES = ["english", "hindi", "hinglish"]
 
-# Supported analysis modes
 SUPPORTED_MODES = ["video", "meeting"]
+
+# Allow only one analysis job at a time
+PROCESSING_LOCK = threading.Lock()
 
 
 # ==========================================
@@ -62,7 +63,7 @@ def cleanup_files(source: str, chunks: Optional[list] = None):
                 if os.path.exists(chunk_path):
                     os.remove(chunk_path)
 
-        # Uploaded files are stored in temporary directories
+        # Delete uploaded temporary directory
         if source:
 
             source_dir = os.path.dirname(source)
@@ -71,12 +72,14 @@ def cleanup_files(source: str, chunks: Optional[list] = None):
 
                 shutil.rmtree(source_dir, ignore_errors=True)
 
-        # Delete downloaded YouTube WAV and chunk base audio
+        # Delete downloaded or converted base audio
         if chunks:
 
             first_chunk = chunks[0]
 
-            base_audio = first_chunk.rsplit("_chunk_", 1)[0] + ".wav"
+            base_audio = (
+                first_chunk.rsplit("_chunk_", 1)[0] + ".wav"
+            )
 
             if os.path.exists(base_audio):
                 os.remove(base_audio)
@@ -119,7 +122,10 @@ def run_job(job_id: str, source: str, language: str, mode: str):
         transcript = transcribe_all(chunks, language)
 
         if not transcript or not transcript.strip():
-            raise ValueError("No speech could be detected in the audio.")
+
+            raise ValueError(
+                "No speech could be detected in the audio."
+            )
 
         mark(current, "done")
 
@@ -199,8 +205,11 @@ def run_job(job_id: str, source: str, language: str, mode: str):
 
     finally:
 
-        # Cleanup regardless of success or failure
+        # Cleanup temporary files
         cleanup_files(source, chunks)
+
+        # Allow the next analysis job
+        PROCESSING_LOCK.release()
 
 
 # ==========================================
@@ -282,6 +291,23 @@ def analyze(
                 detail="Uploaded file could not be found."
             )
 
+    # Restrict concurrent processing
+
+    if not PROCESSING_LOCK.acquire(blocking=False):
+
+        # Remove uploaded temporary files if rejected
+        if file and file.filename:
+
+            shutil.rmtree(
+                os.path.dirname(source),
+                ignore_errors=True
+            )
+
+        raise HTTPException(
+            status_code=429,
+            detail="Another analysis is currently running. Please try again later."
+        )
+
     # Create job
 
     job_id = uuid.uuid4().hex
@@ -297,15 +323,30 @@ def analyze(
         "rag_chain": None,
     }
 
-    # Background processing
+    # Start background processing
 
-    thread = threading.Thread(
-        target=run_job,
-        args=(job_id, source, language, mode),
-        daemon=True
-    )
+    try:
 
-    thread.start()
+        thread = threading.Thread(
+            target=run_job,
+            args=(job_id, source, language, mode),
+            daemon=True
+        )
+
+        thread.start()
+
+    except Exception:
+
+        PROCESSING_LOCK.release()
+
+        JOBS.pop(job_id, None)
+
+        cleanup_files(source)
+
+        raise HTTPException(
+            status_code=500,
+            detail="Could not start the analysis job."
+        )
 
     return {
         "job_id": job_id,

@@ -1,31 +1,43 @@
 import os
 import shutil
+import subprocess
+import glob
 import yt_dlp
 
-from pydub import AudioSegment
-from pydub.silence import detect_silence
 
+# ==========================================
+# CONFIGURATION
+# ==========================================
 
-# Download directory
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
 DOWNLOAD_DIR = os.path.join(BASE_DIR, "downloads")
 
 os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 
-
-# Cross-platform FFmpeg configuration
 FFMPEG_PATH = os.getenv("FFMPEG_PATH") or shutil.which("ffmpeg")
 
-if FFMPEG_PATH:
-    AudioSegment.converter = FFMPEG_PATH
-    AudioSegment.ffmpeg = FFMPEG_PATH
-else:
-    print("WARNING: FFmpeg not found. Audio conversion may fail.")
 
+def check_ffmpeg():
+
+    if not FFMPEG_PATH:
+        raise RuntimeError(
+            "FFmpeg not found. Install FFmpeg or configure FFMPEG_PATH."
+        )
+
+
+# ==========================================
+# YOUTUBE AUDIO DOWNLOAD
+# ==========================================
 
 def download_youtube_audio(url: str) -> str:
 
-    output_path = os.path.join(DOWNLOAD_DIR, "%(id)s.%(ext)s")
+    check_ffmpeg()
+
+    output_path = os.path.join(
+        DOWNLOAD_DIR,
+        "%(id)s.%(ext)s"
+    )
 
     ydl_opts = {
         "format": "bestaudio/best",
@@ -38,10 +50,8 @@ def download_youtube_audio(url: str) -> str:
         ],
         "quiet": True,
         "no_warnings": True,
+        "ffmpeg_location": FFMPEG_PATH
     }
-
-    if FFMPEG_PATH:
-        ydl_opts["ffmpeg_location"] = FFMPEG_PATH
 
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
 
@@ -53,6 +63,7 @@ def download_youtube_audio(url: str) -> str:
         )
 
     if not os.path.exists(filename):
+
         raise FileNotFoundError(
             f"Downloaded audio file not found: {filename}"
         )
@@ -60,70 +71,111 @@ def download_youtube_audio(url: str) -> str:
     return filename
 
 
+# ==========================================
+# AUDIO CONVERSION
+# ==========================================
+
 def convert_to_wav(input_path: str) -> str:
-    """Convert audio/video files to mono 16kHz WAV."""
+    """Convert audio/video into mono 16kHz WAV using FFmpeg."""
 
-    output_path = os.path.splitext(input_path)[0] + "_converted.wav"
+    check_ffmpeg()
 
-    audio = AudioSegment.from_file(input_path)
+    output_path = (
+        os.path.splitext(input_path)[0]
+        + "_converted.wav"
+    )
 
-    audio = audio.set_channels(1).set_frame_rate(16000)
+    command = [
+        FFMPEG_PATH,
+        "-y",
+        "-i", input_path,
+        "-vn",
+        "-ac", "1",
+        "-ar", "16000",
+        "-c:a", "pcm_s16le",
+        output_path
+    ]
 
-    audio.export(output_path, format="wav")
+    subprocess.run(
+        command,
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE
+    )
+
+    if not os.path.exists(output_path):
+
+        raise RuntimeError("Audio conversion failed.")
 
     return output_path
 
 
-def chunk_audio(wav_path: str, chunk_minutes: int = 10) -> list:
-    """Split audio into approximately 10-minute chunks using silence detection."""
+# ==========================================
+# AUDIO CHUNKING
+# ==========================================
 
-    audio = AudioSegment.from_wav(wav_path)
+def chunk_audio(wav_path: str, chunk_minutes: int = 8) -> list:
+    """Split WAV audio into fixed-duration chunks using FFmpeg."""
 
-    chunk_ms = chunk_minutes * 60 * 1000
+    check_ffmpeg()
 
-    silence_ranges = detect_silence(
-        audio,
-        min_silence_len=1000,
-        silence_thresh=-40,
-        seek_step=100
-    )
+    if not os.path.exists(wav_path):
 
-    chunks = []
+        raise FileNotFoundError(
+            f"Audio file not found: {wav_path}"
+        )
 
-    start = 0
+    if chunk_minutes <= 0:
+
+        raise ValueError("Chunk duration must be positive.")
+
+    chunk_seconds = chunk_minutes * 60
 
     base_name = os.path.splitext(wav_path)[0]
 
-    while start < len(audio):
+    output_pattern = (
+        f"{base_name}_chunk_%03d.wav"
+    )
 
-        end = min(start + chunk_ms, len(audio))
+    command = [
+        FFMPEG_PATH,
+        "-y",
+        "-i", wav_path,
+        "-f", "segment",
+        "-segment_time", str(chunk_seconds),
+        "-reset_timestamps", "1",
+        "-c:a", "pcm_s16le",
+        output_pattern
+    ]
 
-        possible_splits = [
-            (silence_start + silence_end) // 2
-            for silence_start, silence_end in silence_ranges
-            if start + chunk_ms * 0.8
-            <= (silence_start + silence_end) // 2
-            <= end
-        ]
+    subprocess.run(
+        command,
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE
+    )
 
-        if possible_splits:
-            end = possible_splits[-1]
+    chunks = sorted(
+        glob.glob(f"{base_name}_chunk_*.wav")
+    )
 
-        chunk = audio[start:end]
+    if not chunks:
 
-        chunk_path = f"{base_name}_chunk_{len(chunks)}.wav"
-
-        chunk.export(chunk_path, format="wav")
-
-        chunks.append(chunk_path)
-
-        start = end
+        raise RuntimeError(
+            "FFmpeg failed to create audio chunks."
+        )
 
     return chunks
 
 
+# ==========================================
+# MAIN INPUT PROCESSING
+# ==========================================
+
 def process_input(source: str) -> list:
     """Process YouTube URLs or uploaded local audio/video files."""
+
+    check_ffmpeg()
 
     if source.startswith(("http://", "https://")):
 
@@ -137,10 +189,15 @@ def process_input(source: str) -> list:
 
         wav_path = convert_to_wav(source)
 
-    print("Chunking audio...")
+    print("Splitting audio into 8-minute chunks...")
 
-    chunks = chunk_audio(wav_path)
+    chunks = chunk_audio(
+        wav_path,
+        chunk_minutes=8
+    )
 
-    print(f"Audio ready — {len(chunks)} chunk(s) created.")
+    print(
+        f"Audio ready — {len(chunks)} chunk(s) created."
+    )
 
     return chunks

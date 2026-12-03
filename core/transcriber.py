@@ -1,9 +1,11 @@
 import os
 import time
+import glob
+import shutil
+import subprocess
 import requests
 
 from faster_whisper import WhisperModel
-from pydub import AudioSegment
 
 
 # ==========================================
@@ -29,6 +31,9 @@ CPU_THREADS = 3
 
 SARVAM_MAX_RETRIES = 3
 
+FFMPEG_PATH = os.getenv("FFMPEG_PATH") or shutil.which("ffmpeg")
+
+
 LANGUAGE_MAP = {
     "english": "en",
     "hindi": "hi"
@@ -43,6 +48,19 @@ SUPPORTED_LANGUAGES = [
 _model = None
 
 session = requests.Session()
+
+
+# ==========================================
+# FFmpeg CHECK
+# ==========================================
+
+def check_ffmpeg():
+
+    if not FFMPEG_PATH:
+
+        raise RuntimeError(
+            "FFmpeg not found. Install FFmpeg or configure FFMPEG_PATH."
+        )
 
 
 # ==========================================
@@ -144,6 +162,7 @@ def transcribe_chunk_whisper(
 def _send_to_sarvam(piece_path: str) -> str:
 
     if not SARVAM_API_KEY:
+
         raise RuntimeError(
             "SARVAM_API_KEY is missing."
         )
@@ -179,8 +198,10 @@ def _send_to_sarvam(piece_path: str) -> str:
                     timeout=120
                 )
 
-            # Retry temporary server errors and rate limits
-            if response.status_code == 429 or response.status_code >= 500:
+            if (
+                response.status_code == 429
+                or response.status_code >= 500
+            ):
 
                 if attempt < SARVAM_MAX_RETRIES - 1:
 
@@ -204,6 +225,7 @@ def _send_to_sarvam(piece_path: str) -> str:
         except requests.exceptions.RequestException as e:
 
             if attempt == SARVAM_MAX_RETRIES - 1:
+
                 raise RuntimeError(
                     f"Sarvam API request failed: {str(e)}"
                 ) from e
@@ -221,47 +243,75 @@ def _send_to_sarvam(piece_path: str) -> str:
 
 
 # ==========================================
+# SARVAM AUDIO SPLITTING
+# ==========================================
+
+def split_for_sarvam(chunk_path: str) -> list:
+    """Split audio into 25-second WAV pieces using FFmpeg."""
+
+    check_ffmpeg()
+
+    base_name = os.path.splitext(chunk_path)[0]
+
+    output_pattern = (
+        f"{base_name}_sv_%03d.wav"
+    )
+
+    command = [
+        FFMPEG_PATH,
+        "-y",
+        "-i", chunk_path,
+        "-f", "segment",
+        "-segment_time", str(SARVAM_PIECE_SECONDS),
+        "-reset_timestamps", "1",
+        "-c:a", "pcm_s16le",
+        output_pattern
+    ]
+
+    subprocess.run(
+        command,
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE
+    )
+
+    pieces = sorted(
+        glob.glob(f"{base_name}_sv_*.wav")
+    )
+
+    if not pieces:
+
+        raise RuntimeError(
+            "FFmpeg failed to split audio for Sarvam."
+        )
+
+    return pieces
+
+
+# ==========================================
 # SARVAM TRANSCRIPTION
 # ==========================================
 
 def transcribe_chunk_sarvam(chunk_path: str) -> str:
 
     if not SARVAM_API_KEY:
+
         raise RuntimeError(
             "SARVAM_API_KEY is missing."
         )
 
     start = time.perf_counter()
 
-    audio = AudioSegment.from_wav(chunk_path)
-
-    piece_ms = SARVAM_PIECE_SECONDS * 1000
-
-    total_pieces = (
-        len(audio) + piece_ms - 1
-    ) // piece_ms
+    pieces = split_for_sarvam(chunk_path)
 
     transcript_parts = []
 
-    for i, piece_start in enumerate(
-        range(0, len(audio), piece_ms)
-    ):
+    try:
 
-        piece = audio[
-            piece_start:piece_start + piece_ms
-        ]
-
-        piece_path = f"{chunk_path}_sv_{i}.wav"
-
-        try:
-
-            piece.export(
-                piece_path,
-                format="wav"
-            )
+        for i, piece_path in enumerate(pieces):
 
             print(
-                f"[Sarvam] Piece {i + 1}/{total_pieces}"
+                f"[Sarvam] Piece {i + 1}/{len(pieces)}"
             )
 
             text = _send_to_sarvam(piece_path)
@@ -269,7 +319,9 @@ def transcribe_chunk_sarvam(chunk_path: str) -> str:
             if text:
                 transcript_parts.append(text)
 
-        finally:
+    finally:
+
+        for piece_path in pieces:
 
             if os.path.exists(piece_path):
                 os.remove(piece_path)
@@ -330,11 +382,11 @@ def transcribe_all(
 
     full_transcript = []
 
-    if language == "hinglish":
-        engine = "Sarvam AI"
-
-    else:
-        engine = "Faster-Whisper"
+    engine = (
+        "Sarvam AI"
+        if language == "hinglish"
+        else "Faster-Whisper"
+    )
 
     print(f"\nUsing {engine} for transcription.")
 
