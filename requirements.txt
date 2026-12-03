@@ -1,6 +1,5 @@
 # Audio and video processing
 yt-dlp==2026.11.23
-faster-whisper
 
 # Backend
 fastapi
@@ -17,7 +16,7 @@ langchain-groq
 
 # RAG and vector database
 langchain-chroma
-langchain-huggingface
+langchain-community
+fastembed
 langchain-text-splitters
 chromadb
-sentence-transformers

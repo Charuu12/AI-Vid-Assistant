@@ -12,14 +12,16 @@ import yt_dlp
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 DOWNLOAD_DIR = os.path.join(BASE_DIR, "downloads")
-
 os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 
 FFMPEG_PATH = os.getenv("FFMPEG_PATH") or shutil.which("ffmpeg")
 
 
-def check_ffmpeg():
+# ==========================================
+# CHECK FFMPEG
+# ==========================================
 
+def check_ffmpeg():
     if not FFMPEG_PATH:
         raise RuntimeError(
             "FFmpeg not found. Install FFmpeg or configure FFMPEG_PATH."
@@ -27,17 +29,13 @@ def check_ffmpeg():
 
 
 # ==========================================
-# YOUTUBE AUDIO DOWNLOAD
+# DOWNLOAD YOUTUBE AUDIO
 # ==========================================
 
 def download_youtube_audio(url: str) -> str:
-
     check_ffmpeg()
 
-    output_path = os.path.join(
-        DOWNLOAD_DIR,
-        "%(id)s.%(ext)s"
-    )
+    output_path = os.path.join(DOWNLOAD_DIR, "%(id)s.%(ext)s")
 
     ydl_opts = {
         "format": "bestaudio/best",
@@ -45,7 +43,7 @@ def download_youtube_audio(url: str) -> str:
         "postprocessors": [
             {
                 "key": "FFmpegExtractAudio",
-                "preferredcodec": "wav",
+                "preferredcodec": "wav"
             }
         ],
         "quiet": True,
@@ -54,16 +52,10 @@ def download_youtube_audio(url: str) -> str:
     }
 
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-
         info = ydl.extract_info(url, download=True)
-
-        filename = (
-            os.path.splitext(ydl.prepare_filename(info))[0]
-            + ".wav"
-        )
+        filename = os.path.splitext(ydl.prepare_filename(info))[0] + ".wav"
 
     if not os.path.exists(filename):
-
         raise FileNotFoundError(
             f"Downloaded audio file not found: {filename}"
         )
@@ -72,7 +64,7 @@ def download_youtube_audio(url: str) -> str:
 
 
 # ==========================================
-# AUDIO CONVERSION
+# CONVERT AUDIO/VIDEO TO WAV
 # ==========================================
 
 def convert_to_wav(input_path: str) -> str:
@@ -80,10 +72,7 @@ def convert_to_wav(input_path: str) -> str:
 
     check_ffmpeg()
 
-    output_path = (
-        os.path.splitext(input_path)[0]
-        + "_converted.wav"
-    )
+    output_path = os.path.splitext(input_path)[0] + "_converted.wav"
 
     command = [
         FFMPEG_PATH,
@@ -104,38 +93,30 @@ def convert_to_wav(input_path: str) -> str:
     )
 
     if not os.path.exists(output_path):
-
         raise RuntimeError("Audio conversion failed.")
 
     return output_path
 
 
 # ==========================================
-# AUDIO CHUNKING
+# SPLIT AUDIO INTO COMPRESSED MP3 CHUNKS
 # ==========================================
 
-def chunk_audio(wav_path: str, chunk_minutes: int = 8) -> list:
-    """Split WAV audio into fixed-duration chunks using FFmpeg."""
+def chunk_audio(wav_path: str, chunk_minutes: int = 2) -> list:
+    """Split WAV audio into compressed MP3 chunks using FFmpeg."""
 
     check_ffmpeg()
 
     if not os.path.exists(wav_path):
-
-        raise FileNotFoundError(
-            f"Audio file not found: {wav_path}"
-        )
+        raise FileNotFoundError(f"Audio file not found: {wav_path}")
 
     if chunk_minutes <= 0:
-
         raise ValueError("Chunk duration must be positive.")
 
     chunk_seconds = chunk_minutes * 60
-
     base_name = os.path.splitext(wav_path)[0]
 
-    output_pattern = (
-        f"{base_name}_chunk_%03d.wav"
-    )
+    output_pattern = f"{base_name}_chunk_%03d.mp3"
 
     command = [
         FFMPEG_PATH,
@@ -144,7 +125,10 @@ def chunk_audio(wav_path: str, chunk_minutes: int = 8) -> list:
         "-f", "segment",
         "-segment_time", str(chunk_seconds),
         "-reset_timestamps", "1",
-        "-c:a", "pcm_s16le",
+        "-ac", "1",
+        "-ar", "16000",
+        "-c:a", "libmp3lame",
+        "-b:a", "64k",
         output_pattern
     ]
 
@@ -156,20 +140,29 @@ def chunk_audio(wav_path: str, chunk_minutes: int = 8) -> list:
     )
 
     chunks = sorted(
-        glob.glob(f"{base_name}_chunk_*.wav")
+        glob.glob(f"{base_name}_chunk_*.mp3")
     )
 
     if not chunks:
+        raise RuntimeError("FFmpeg failed to create audio chunks.")
 
-        raise RuntimeError(
-            "FFmpeg failed to create audio chunks."
-        )
+    # Keep each chunk below Groq's 25 MB upload limit.
+    max_size = 24 * 1024 * 1024
+
+    for chunk in chunks:
+        size = os.path.getsize(chunk)
+
+        if size > max_size:
+            raise ValueError(
+                f"Audio chunk exceeds upload limit: "
+                f"{size / (1024 * 1024):.2f} MB"
+            )
 
     return chunks
 
 
 # ==========================================
-# MAIN INPUT PROCESSING
+# PROCESS INPUT
 # ==========================================
 
 def process_input(source: str) -> list:
@@ -178,26 +171,21 @@ def process_input(source: str) -> list:
     check_ffmpeg()
 
     if source.startswith(("http://", "https://")):
-
         print("Detected YouTube URL. Downloading audio...")
-
         wav_path = download_youtube_audio(source)
 
     else:
-
         print("Detected local file. Converting to WAV...")
-
         wav_path = convert_to_wav(source)
 
-    print("Splitting audio into 8-minute chunks...")
+    print("Splitting audio into 2-minute compressed chunks...")
 
-    chunks = chunk_audio(
-        wav_path,
-        chunk_minutes=8
-    )
+    chunks = chunk_audio(wav_path, chunk_minutes=2)
 
-    print(
-        f"Audio ready — {len(chunks)} chunk(s) created."
-    )
+    print(f"Audio ready — {len(chunks)} chunk(s) created.")
+
+    for i, chunk in enumerate(chunks, 1):
+        size_mb = os.path.getsize(chunk) / (1024 * 1024)
+        print(f"Chunk {i}: {size_mb:.2f} MB")
 
     return chunks
