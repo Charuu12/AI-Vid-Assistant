@@ -1,0 +1,255 @@
+[
+  {
+  "video_id": "scalable_rag_architecture",
+  "question_id": "RAG_001",
+  "question": "What are the three problems that basic RAG can encounter when retrieving parental leave policies?",
+  "category": "multi_concept",
+  "ideal_context": [
+    "Maybe that parental leave chunk is from 2019 policy that's been updated twice since then. Your system doesn't know the difference. It just knows the words matched. Or maybe the document was split in a way that cut off the eligibility criteria mid-sentence. So, your LLM gets half the information it needs. Or maybe there's a table in the original document that listed all the state specific policies. But when you extracted the text, that table become a jumbled mess of words that doesn't make sense anymore."
+  ],
+  "reference_answer": "Basic RAG can encounter three problems: it may retrieve an outdated policy version, the document chunk may cut off eligibility criteria mid-sentence, and tables containing state-specific policies may become jumbled during text extraction.",
+  "reference_claims": [
+    "Basic RAG may retrieve an outdated policy version that has since been updated.",
+    "Document splitting may cut off eligibility criteria mid-sentence.",
+    "Tables containing state-specific policies may become jumbled during text extraction."
+  ],
+  "answerable": true
+},
+  {
+    "video_id": "scalable_rag_architecture",
+    "question_id": "RAG_002",
+    "question": "The speaker says an LLM won't admit it doesn't know when given bad context. Which validation node is meant to catch this problem, and how?",
+    "category": "multi_hop",
+    "ideal_context": [
+      "You would think the LLM would say, I don't know when the context isn't good enough. But that's not what happens. When you give an LLM context, it becomes more confident, even if the context is bad. It fills in the gaps with information that sounds right, but is completely made up.",
+      "You have an auditor that verifies the information is grounded in the retrieved context and not hallucinating."
+    ],
+    "reference_answer": "Bad context makes the LLM more confident, and it fills the gaps with plausible-sounding made-up information. The auditor node catches this by verifying that the information in the response is grounded in the retrieved context rather than hallucinated.",
+    "reference_claims": [
+      "Given bad context, the LLM becomes more confident and fills gaps with made-up information instead of saying it doesn't know.",
+      "The auditor node is the one that checks this.",
+      "The auditor verifies that the information is grounded in the retrieved context and not hallucinated."
+    ],
+    "answerable": true
+  },
+  {
+    "video_id": "scalable_rag_architecture",
+    "question_id": "RAG_003",
+    "question": "Why can't the query 'compare Q3 performance in Europe versus Asia and suggest which region to focus on' be handled by a single retrieval, and what does the reasoning engine do instead?",
+    "category": "multi_hop",
+    "ideal_context": [
+      "Something like compare our Q3 performance in Europe versus Asia and suggest which region we should focus on next quarter. That's not a single retrieval. You need Q3 data for Europe. You need Q3 data for Asia. You might need historical trends, you might need market focus, and then you need to actually reason across all of that to make a recommendation. And this is where the reasoning engine comes in. Instead of going straight from the query to retrieval to generation, you have a planner that first breaks down what the query actually needs, what information is required, what steps do we need to take, what tools we should use. The planner creates a plan and then the tool execution layer carries it out. Maybe it runs multiple retrievals. Maybe it calls an external API for market data. And maybe it does some calculations."
+    ],
+    "reference_answer": "The query needs Q3 data for both Europe and Asia, possibly historical trends and market information, and then reasoning across all of it to make a recommendation. The reasoning engine uses a planner that breaks down what the query needs and which steps and tools are required, and a tool execution layer carries out the plan, for example with multiple retrievals, an external API call for market data and calculations.",
+    "reference_claims": [
+      "The query needs data from several places, such as Q3 data for Europe, Q3 data for Asia and possibly historical trends, and then reasoning across all of it.",
+      "A planner breaks down what information, steps and tools the query requires.",
+      "A tool execution layer carries out the plan, for example with multiple retrievals, external API calls or calculations."
+    ],
+    "answerable": true
+  },
+  {
+    "video_id": "scalable_rag_architecture",
+    "question_id": "RAG_004",
+    "question": "Beyond storing embeddings next to relational data, what practical benefits does the speaker give for serverless Postgres with pgvector in a RAG system?",
+    "category": "technical",
+    "ideal_context": [
+      "You can do a semantic search and filter by date in the same query. You can join chunks back to the parent documents. You can track versions and timestamps. And because it's serverless, it scales automatically.",
+      "It can scale down to zero when there is no traffic and spin back up in milliseconds when a request comes in.",
+      "For rag specifically, having Postgre under the hood means you can also do things like database branching. You can create a copy of your entire knowledge base instantly to test a new chunking strategy, or a new embedding model without touching production. When you are happy with the results, you merge it back. It's like Git for your database."
+    ],
+    "reference_answer": "You can run a semantic search and filter by date in the same query. Because it's serverless, it scales automatically, including down to zero with no traffic and back up in milliseconds. Database branching also lets you instantly copy the knowledge base to test a new chunking strategy or embedding model without touching production, then merge it back.",
+    "reference_claims": [
+      "Semantic search and filtering by date can be done in the same query.",
+      "It scales automatically and can scale down to zero when there is no traffic.",
+      "Database branching lets you copy the knowledge base to test a new chunking strategy or embedding model without touching production."
+    ],
+    "answerable": true
+  },
+  {
+    "video_id": "scalable_rag_architecture",
+    "question_id": "RAG_005",
+    "question": "How does the speaker define retrieval precision and recall, and what three weaknesses does stress testing look for?",
+    "category": "multi_hop",
+    "ideal_context": [
+      "Of the chunks you retrieve, how many were actually relevant? Of all the relevant chunks in your database, how many did you successfully retrieve?",
+      "Can someone inject a prompt that can make your system ignore its instruction? Can someone get to leak information it shouldn't share? Can someone get biased or harmful outputs by phrasing questions in certain ways? You test for biased opinions, information evasion, and prompt injection."
+    ],
+    "reference_answer": "Precision asks, of the chunks you retrieve, how many were actually relevant. Recall asks, of all the relevant chunks in the database, how many you successfully retrieved. Stress testing looks for biased opinions, information evasion and prompt injection.",
+    "reference_claims": [
+      "Precision means how many of the retrieved chunks were actually relevant.",
+      "Recall means how many of all the relevant chunks in the database were successfully retrieved.",
+      "Stress testing checks for biased opinions, information evasion and prompt injection."
+    ],
+    "answerable": true
+  },
+  {
+    "video_id": "scalable_rag_architecture",
+    "question_id": "RAG_006",
+    "question": "What roles do the agents in a multi-agent system play, and why does the speaker say more complexity makes validation necessary?",
+    "category": "multi_hop",
+    "ideal_context": [
+      "And in more advanced setups, you have a multi-agent system. Different agents specializing in different things. One agent might be good at retrieving financial data, another might be good at summarization, another might handle calculations.",
+      "But here's the thing. More complexity means more chances for things to go wrong. An agent might retrieve the wrong information. The planner might misunderstand the query. The final response might sound confident but be completely off. And this is why you need validation."
+    ],
+    "reference_answer": "Different agents specialize in different things, for example one retrieves financial data, another summarizes and another handles calculations. More complexity means more chances for things to go wrong, since an agent might retrieve the wrong information, the planner might misunderstand the query, or the final response might sound confident but be off, which is why validation is needed.",
+    "reference_claims": [
+      "Different agents specialize in different tasks, such as retrieving financial data, summarization and calculations.",
+      "More complexity means more chances for things to go wrong, such as retrieving the wrong information, a planner misunderstanding the query or a confident but wrong response.",
+      "This is why validation is needed."
+    ],
+    "answerable": true
+  },
+  {
+    "video_id": "scalable_rag_architecture",
+    "question_id": "RAG_007",
+    "question": "What latency target does the speaker say a production RAG system should meet per query?",
+    "category": "unanswerable",
+    "ideal_context": [],
+    "reference_answer": null,
+    "reference_claims": [],
+    "answerable": false
+  },
+  {
+    "video_id": "jay_shetty_confidence",
+    "question_id": "JS_001",
+    "question": "What is the false consensus effect?",
+    "category": "conceptual",
+    "ideal_context": [
+      "The false consensus effect is a cognitive bias where we assume that other people think the way we do because our opinions feel obvious, logical, even universal to us. In other words, if I believe this, most people probably do too. Spoiler, they don't."
+    ],
+    "reference_answer": "The false consensus effect is a cognitive bias where we assume other people think the way we do, because our own opinions feel obvious, logical and even universal to us.",
+    "reference_claims": [
+      "The false consensus effect is a cognitive bias where we assume other people think the way we do.",
+      "It happens because our own opinions feel obvious, logical, even universal to us."
+    ],
+    "answerable": true
+  },
+  {
+    "video_id": "jay_shetty_confidence",
+    "question_id": "JS_002",
+    "question": "Who coined the term false consensus effect, and what did their famous study find?",
+    "category": "factual",
+    "ideal_context": [
+      "The science says this term was coined by psychologists Lee Ross, David Green and Andrew House in the late 1970s. In one famous study, they gave people a tough moral choice, then asked them to guess what others would choose. Every group believed their choice was the majority option. But when the results came in, the actual opinions were split."
+    ],
+    "reference_answer": "The term was coined by psychologists Lee Ross, David Green and Andrew House in the late 1970s. In their study, people were given a tough moral choice and asked to guess what others would choose. Every group believed its own choice was the majority option, but the actual opinions were split.",
+    "reference_claims": [
+      "The term was coined by psychologists Lee Ross, David Green and Andrew House in the late 1970s.",
+      "Every group believed its own choice was the majority option, but the actual opinions were split."
+    ],
+    "answerable": true
+  },
+  {
+    "video_id": "jay_shetty_confidence",
+    "question_id": "JS_003",
+    "question": "According to the speaker, why do people often reject someone else's idea?",
+    "category": "conceptual",
+    "ideal_context": [
+      "Studies on psychological projection show that people often reject others' ideas because of their own fears, insecurities, or limitations. This is surprising because their no may have nothing to do with your idea, your potential, everything to do with their past and their issues.",
+      "Their projection is not a prediction of your potential. It is simply a mirror of their past."
+    ],
+    "reference_answer": "Because of psychological projection, people often reject others' ideas due to their own fears, insecurities or limitations. Their no may have nothing to do with your idea or potential, so their projection is a mirror of their past, not a prediction of your potential.",
+    "reference_claims": [
+      "People often reject others' ideas because of their own fears, insecurities or limitations.",
+      "Their projection is a mirror of their past, not a prediction of your potential."
+    ],
+    "answerable": true
+  },
+  {
+    "video_id": "jay_shetty_confidence",
+    "question_id": "JS_004",
+    "question": "What does the challenge stress model say, and what exercise does the speaker suggest based on it?",
+    "category": "technical",
+    "ideal_context": [
+      "According to the challenge stress model, a certain amount of pressure and resistance can increase focus and drive. See, this is why it's counterintuitive. We think support makes us stronger, but actually resistance can make us sharper. Use the no as a tool to clarify the yes. Try this today. List every reason people said your idea won't work and build solutions around them. Turn every criticism into a checklist."
+    ],
+    "reference_answer": "The challenge stress model says a certain amount of pressure and resistance can increase focus and drive. He suggests listing every reason people said your idea won't work, building solutions around them, and turning every criticism into a checklist.",
+    "reference_claims": [
+      "The challenge stress model says a certain amount of pressure and resistance can increase focus and drive.",
+      "He suggests listing every reason people said your idea won't work and building solutions around them."
+    ],
+    "answerable": true
+  },
+  {
+    "video_id": "jay_shetty_confidence",
+    "question_id": "JS_005",
+    "question": "According to Adam Grant, why are strangers often more supportive of new ideas than friends or family?",
+    "category": "conceptual",
+    "ideal_context": [
+      "According to organizational psychologist Adam Grant, strangers are more likely to support new ideas than friends or family because they're not emotionally tied to your past. Here's the psychology behind it. Your inner circle knows your before. They've seen your doubts, your failed attempts, your unfinished drafts. So when you evolve, they subconsciously compare it to who you used to be. It's called identity anchoring. They unconsciously anchor you to the version they're most familiar with."
+    ],
+    "reference_answer": "Strangers aren't emotionally tied to your past. Your inner circle subconsciously compares your new efforts to who you used to be, which is called identity anchoring: they anchor you to the version of you they're most familiar with.",
+    "reference_claims": [
+      "Strangers are more likely to support new ideas because they're not emotionally tied to your past.",
+      "Your inner circle subconsciously compares you to who you used to be, which is called identity anchoring."
+    ],
+    "answerable": true
+  },
+  {
+    "video_id": "jay_shetty_confidence",
+    "question_id": "JS_006",
+    "question": "According to the competence-confidence loop, does confidence come before or after taking action?",
+    "category": "conceptual",
+    "ideal_context": [
+      "The competence, confidence loop shows that action builds belief, not the other way around. We wait to feel ready, but confidence is a result of experience, not a requirement to begin."
+    ],
+    "reference_answer": "Confidence comes after action. The competence-confidence loop shows that action builds belief, not the other way around, because confidence is a result of experience, not a requirement to begin.",
+    "reference_claims": [
+      "Action builds belief, not the other way around.",
+      "Confidence is a result of experience, not a requirement to begin."
+    ],
+    "answerable": true
+  },
+  {
+    "video_id": "jay_shetty_confidence",
+    "question_id": "JS_007",
+    "question": "Why does the speaker say revenge-driven success is worse than purpose-driven success?",
+    "category": "conceptual",
+    "ideal_context": [
+      "People with intrinsic motivation driven by personal meaning outperform those with external motivation like proving someone wrong, especially in the long term. Here's why it's counterintuitive. Revenge success sounds good, but purpose-driven success lasts longer. Revenge ultimately leads to resentment. Resentment of what you focused on, resentment of that person, and resentment for lost time. Purpose-driven success builds confidence, helps you understand your potential, and creates passion."
+    ],
+    "reference_answer": "Revenge ultimately leads to resentment, while purpose-driven success lasts longer, builds confidence, helps you understand your potential and creates passion.",
+    "reference_claims": [
+      "Revenge ultimately leads to resentment.",
+      "Purpose-driven success builds confidence, helps you understand your potential and creates passion."
+    ],
+    "answerable": true
+  },
+  {
+    "video_id": "jay_shetty_confidence",
+    "question_id": "JS_008",
+    "question": "What does the mountain-climbing analogy say about looking down at how far you've come versus looking up at how far you have left to go?",
+    "category": "conceptual",
+    "ideal_context": [
+      "When you look down as to how far you've come, you get energy to move forward. And when you look at how far you have left to go, you feel grounded and humbled by the challenge. If you only look up, you'll feel discouraged. And if you only look down, you'll feel arrogant."
+    ],
+    "reference_answer": "Looking down at how far you've come gives you energy to move forward, and looking up at how far you have left to go keeps you grounded and humbled. Only looking up leads to discouragement, and only looking down leads to arrogance.",
+    "reference_claims": [
+      "Looking down at how far you've come gives you energy to move forward.",
+      "Looking up at how far you have left to go makes you feel grounded and humbled.",
+      "Only looking up leads to discouragement and only looking down leads to arrogance."
+    ],
+    "answerable": true
+  },
+  {
+    "video_id": "jay_shetty_confidence",
+    "question_id": "JS_009",
+    "question": "Which book by Adam Grant does the speaker recommend reading?",
+    "category": "unanswerable",
+    "ideal_context": [],
+    "reference_answer": null,
+    "reference_claims": [],
+    "answerable": false
+  },
+  {
+    "video_id": "jay_shetty_confidence",
+    "question_id": "JS_010",
+    "question": "How many years did the speaker spend living in the monastery?",
+    "category": "unanswerable",
+    "ideal_context": [],
+    "reference_answer": null,
+    "reference_claims": [],
+    "answerable": false
+  }
+]

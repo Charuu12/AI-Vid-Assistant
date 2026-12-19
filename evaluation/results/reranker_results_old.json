@@ -1,0 +1,101 @@
+[
+    {
+        "question_id": "RAG_001",
+        "answerable": true,
+        "contextual_recall": 1.0,
+        "contextual_precision": 1.0
+    },
+    {
+        "question_id": "RAG_002",
+        "answerable": true,
+        "contextual_recall": 1.0,
+        "contextual_precision": 0.75
+    },
+    {
+        "question_id": "RAG_003",
+        "answerable": true,
+        "contextual_recall": 1.0,
+        "contextual_precision": 0.8333333333333333
+    },
+    {
+        "question_id": "RAG_004",
+        "answerable": true,
+        "contextual_recall": 1.0,
+        "contextual_precision": 1.0
+    },
+    {
+        "question_id": "RAG_005",
+        "answerable": true,
+        "contextual_recall": 1.0,
+        "contextual_precision": 1.0
+    },
+    {
+        "question_id": "RAG_006",
+        "answerable": true,
+        "contextual_recall": 1.0,
+        "contextual_precision": 1.0
+    },
+    {
+        "question_id": "RAG_007",
+        "answerable": false,
+        "correct": true
+    },
+    {
+        "question_id": "JS_001",
+        "answerable": true,
+        "contextual_recall": 1.0,
+        "contextual_precision": 1.0
+    },
+    {
+        "question_id": "JS_002",
+        "answerable": true,
+        "contextual_recall": 1.0,
+        "contextual_precision": 1.0
+    },
+    {
+        "question_id": "JS_003",
+        "answerable": true,
+        "contextual_recall": 1.0,
+        "contextual_precision": 1.0
+    },
+    {
+        "question_id": "JS_004",
+        "answerable": true,
+        "contextual_recall": 1.0,
+        "contextual_precision": 1.0
+    },
+    {
+        "question_id": "JS_005",
+        "answerable": true,
+        "contextual_recall": 0.6666666666666666,
+        "contextual_precision": 1.0
+    },
+    {
+        "question_id": "JS_006",
+        "answerable": true,
+        "contextual_recall": 1.0,
+        "contextual_precision": 1.0
+    },
+    {
+        "question_id": "JS_007",
+        "answerable": true,
+        "contextual_recall": 1.0,
+        "contextual_precision": 1.0
+    },
+    {
+        "question_id": "JS_008",
+        "answerable": true,
+        "contextual_recall": 1.0,
+        "contextual_precision": 1.0
+    },
+    {
+        "question_id": "JS_009",
+        "answerable": false,
+        "correct": true
+    },
+    {
+        "question_id": "JS_010",
+        "answerable": false,
+        "correct": true
+    }
+]

@@ -1,0 +1,62 @@
+[
+    {
+        "question_id": "RAG_001",
+        "answerable": true,
+        "faithfulness": 1.0,
+        "answer_relevancy": 1.0
+    },
+    {
+        "question_id": "RAG_002",
+        "answerable": true,
+        "faithfulness": 1.0,
+        "answer_relevancy": 1.0
+    },
+    {
+        "question_id": "RAG_003",
+        "answerable": true,
+        "faithfulness": 1.0,
+        "answer_relevancy": 1.0
+    },
+    {
+        "question_id": "RAG_004",
+        "answerable": true,
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.9333333333333333
+    },
+    {
+        "question_id": "RAG_005",
+        "answerable": true,
+        "faithfulness": 1.0,
+        "answer_relevancy": 1.0
+    },
+    {
+        "question_id": "RAG_006",
+        "answerable": true,
+        "faithfulness": 1.0,
+        "answer_relevancy": 1.0
+    },
+    {
+        "question_id": "RAG_007",
+        "answerable": false,
+        "actual_output": "I could not find this information in the provided content.",
+        "correct": true
+    },
+    {
+        "question_id": "JS_001",
+        "answerable": true,
+        "faithfulness": 1.0,
+        "answer_relevancy": 1.0
+    },
+    {
+        "question_id": "JS_002",
+        "answerable": true,
+        "faithfulness": 1.0,
+        "answer_relevancy": 1.0
+    },
+    {
+        "question_id": "JS_003",
+        "answerable": true,
+        "faithfulness": 1.0,
+        "answer_relevancy": 1.0
+    }
+]
