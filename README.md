@@ -45,8 +45,8 @@ The application follows a multi-stage AI pipeline:
 5. **Summarization:** Groq-powered LLM processes the transcript, using text chunking for longer recordings to generate meaningful summaries.
 6. **Meeting Intelligence:** Meeting Mode extracts action items, key decisions, and open questions.
 7. **RAG Pipeline:** The transcript is split into overlapping text chunks, converted into embeddings, and stored in ChromaDB.
-8. **Question Answering:** Relevant transcript segments are retrieved through semantic similarity search and passed to the LLM to generate context-aware answers.
-
+8. **Question Answering:** Relevant transcript segments are retrieved through semantic similarity search, refined using a Cross-Encoder Reranker, and passed to the LLM to generate context-aware answers.
+   
 ## 🔄 Application Workflow
 
 ```text
@@ -86,6 +86,10 @@ The application follows a multi-stage AI pipeline:
                       |
                       ▼
                Similarity Search
+                      |
+                      ▼
+               Cross-Encoder
+                 Reranking
                       |
                       ▼
                Relevant Context
