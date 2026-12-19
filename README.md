@@ -1,6 +1,6 @@
 # AI Vid Assistant 🎥
 
-An AI-powered video and meeting assistant that transforms audio/video content into searchable knowledge. Generate summaries, extract meeting insights, and ask questions about your recordings using Retrieval-Augmented Generation (RAG).
+An AI-powered video and meeting assistant that transforms audio/video content into searchable knowledge. Generate summaries, extract meeting insights, and ask questions about your recordings using Retrieval-Augmented Generation (RAG). The pipeline uses a Cross-Encoder Reranker to improve retrieval relevance and deliver more contextually accurate answers, and is evaluated with DeepEval across retrieval, generation, and end-to-end performance.
 
 **Live Demo:** https://ai-vid-assistant.onrender.com/
 
@@ -14,6 +14,7 @@ An AI-powered video and meeting assistant that transforms audio/video content in
 - **AI Summarization:** Generate structured summaries of lengthy recordings.
 - **Meeting Intelligence:** Extract action items, key decisions, and open questions.
 - **RAG-Based Q&A:** Ask questions and receive context-aware answers grounded in the recording.
+- **Evaluated Quality:** RAG pipeline benchmarked with DeepEval (faithfulness, answer relevancy, contextual precision and recall).
 - **Dual Modes:**
   - **General Video:** Summarization and interactive Q&A.
   - **Meeting Mode:** Summarization, meeting insights, and interactive Q&A.
@@ -30,6 +31,7 @@ An AI-powered video and meeting assistant that transforms audio/video content in
 | RAG Framework | LangChain |
 | Vector Database | ChromaDB |
 | Embeddings | Sentence Embedding Models |
+| Evaluation | DeepEval |
 | Deployment | Render |
 
 ## ⚙️ How It Works
@@ -94,13 +96,22 @@ The application follows a multi-stage AI pipeline:
 
 Meeting Mode additionally includes an insight extraction stage.
 
-## 🔮 Future Improvements
+## 📊 RAG Evaluation
 
-- **Hybrid Search:** Combine semantic search with BM25 keyword retrieval.
-- **Reranking:** Use cross-encoders to improve retrieval relevance.
-- **Semantic Chunking:** Implement context-aware text segmentation.
-- **RAG Evaluation:** Measure retrieval relevance and answer quality.
-- **Performance Optimization:** Improve memory usage and processing efficiency for longer recordings.
+The RAG system is evaluated with **DeepEval** at three levels: the retriever, the generator, and the complete end-to-end pipeline.
+
+| Stage | Metric | Score |
+|---|---|---:|
+| Retriever | Contextual Recall | 96.59% |
+| Retriever | Contextual Precision (baseline) | 90.28% |
+| Retriever | Contextual Precision (with Cross-Encoder Reranker) | **96.02%** |
+| Generator | Faithfulness | 100% |
+| Generator | Answer Relevancy | 98% |
+| End-to-End | Faithfulness | 92.65% |
+| End-to-End | Answer Relevancy | 99.6% |
+
+Adding the Cross-Encoder Reranker improved contextual precision by **5.74 percentage points** (90.28% → 96.02%), so the LLM receives more relevant context for answer generation.
+
 
 
 ⭐ If you find this project interesting, consider giving the repository a star!
