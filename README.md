@@ -109,13 +109,15 @@ The RAG system is evaluated with **DeepEval** at three levels: the retriever, th
 | Retriever | Contextual Recall | 96.59% |
 | Retriever | Contextual Precision (baseline) | 90.28% |
 | Retriever | Contextual Precision (with Cross-Encoder Reranker) | **96.02%** |
+| Retriever | Median Latency (Baseline) | 9.89 ms |
+| Retriever | Median Latency (with Cross-Encoder Reranker) | 262.53 ms |
 | Generator | Faithfulness | 100% |
 | Generator | Answer Relevancy | 98% |
 | End-to-End | Faithfulness | 92.65% |
 | End-to-End | Answer Relevancy | 99.6% |
 
 Adding the Cross-Encoder Reranker improved contextual precision by **5.74 percentage points** (90.28% → 96.02%), so the LLM receives more relevant context for answer generation.
-
+This improvement introduces an additional retrieval latency of approximately **253 ms**, reflecting the computational overhead of scoring and reranking candidate chunks. Latency was measured locally and excludes LLM response generation.
 
 
 ⭐ If you find this project interesting, consider giving the repository a star!
